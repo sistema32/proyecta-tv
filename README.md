@@ -35,9 +35,9 @@ El detalle del protocolo está en [PROTOCOL.md](PROTOCOL.md).
 
 ## Diferencias con Moonlight
 
-- La pantalla de inicio funciona como un lanzador de TV: arriba la red y el nombre de la TV; un banner con las instrucciones, la IP y el estado (o el PIN durante el emparejamiento); y fichas grandes para el control remoto: *Transmitir desde PC*, *Equipos conectados* (lista de computadores emparejados, con opción de olvidarlos), *Calidad de imagen*, *Cambiar nombre* y *Ajustes*. La interfaz original de Moonlight queda en *Ajustes → Modo avanzado*.
+- La pantalla de inicio funciona como un lanzador de TV: arriba la red y el nombre de la TV; un banner con el código QR, las instrucciones, la IP y el estado (o el PIN durante el emparejamiento); y fichas grandes para el control remoto: *Transmitir desde PC*, *Equipos conectados* (lista de computadores emparejados, con opción de olvidarlos), *Calidad de imagen*, *Cambiar nombre* y *Ajustes*. La interfaz original de Moonlight queda en *Ajustes → Modo avanzado*.
 - Sin red, la TV lo dice en pantalla y *Transmitir desde PC* abre los ajustes de red. Al conectarse, la pantalla se actualiza sola y la TV se anuncia en la red.
-- **Sin interfaz web:** la TV solo responde a la API JSON de control.
+- **Código QR para el celular:** al escanearlo se abre una página que muestra el nombre y el estado de la TV en vivo, los pasos para conectar el computador y, durante el emparejamiento, el PIN en grande. El QR lleva una clave aleatoria; la página solo muestra el PIN con la clave vigente, y la clave cambia después de cada emparejamiento (hay que volver a escanear para ver un PIN nuevo). La página no carga nada de Internet.
 - **Ajustes** simples: calidad de imagen (Texto nítido, Video fluido o Red lenta), dónde suena el audio (TV o computador) y si otro computador puede reemplazar la transmisión en curso (desactivado por defecto).
 - La conexión se inicia desde el computador, no desde la TV.
 - En el primer inicio se aplican ajustes para texto nítido: resolución nativa de la TV, bitrate de 20 Mbps (40 Mbps en 4K), ritmo de cuadros equilibrado, audio en la TV, sin controles en pantalla y sin avisos sobre la conexión.

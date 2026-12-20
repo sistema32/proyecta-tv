@@ -8,6 +8,8 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.IntentFilter;
 import android.content.ServiceConnection;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -21,6 +23,7 @@ import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import com.limelight.LimeLog;
@@ -38,13 +41,27 @@ import com.limelight.preferences.StreamSettings;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.UiHelper;
 
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.WriterException;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
+
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.NetworkInterface;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Collections;
 import java.util.List;
 
@@ -72,6 +89,17 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private TextView ipPortView;
     private View networkIcon;
     private TextView heroSubView;
+    private View qrFrame;
+    private ImageView qrView;
+    private String qrContent;
+
+    /**
+     * Secret part of the QR code. The phone page only gets the PIN with this key,
+     * so seeing the PIN needs someone who can see the TV. It changes after every
+     * pairing, so an old scan cannot be used to read later PINs.
+     */
+    private volatile String webKey = newWebKey();
+    private String webTemplate;
 
     /** IPv4 address of this TV, or null while it has no network. */
     private String currentIp;
@@ -84,6 +112,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private State state = State.IDLE;
     private String streamingHost;
     private String lastError;
+    private String currentSender;
+    private String currentPin;
     private volatile boolean resumed;
 
     private ComputerManagerService.ComputerManagerBinder managerBinder;
@@ -128,6 +158,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         ipPortView = findViewById(R.id.receiver_ip_port);
         networkIcon = findViewById(R.id.receiver_network_icon);
         heroSubView = findViewById(R.id.receiver_hero_sub);
+        qrFrame = findViewById(R.id.receiver_qr_frame);
+        qrView = findViewById(R.id.receiver_qr);
         ((TextView) findViewById(R.id.receiver_version)).setText("v" + BuildConfig.VERSION_NAME);
 
         View castTile = findViewById(R.id.tile_cast);
@@ -225,6 +257,103 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     }
 
     @Override
+    public JSONObject onStatus(String key) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("name", receiverPrefs.getName());
+            synchronized (stateLock) {
+                o.put("state", state.name().toLowerCase(java.util.Locale.ROOT));
+                if (lastError != null && state == State.IDLE) {
+                    o.put("lastError", lastError);
+                }
+                if (currentSender != null && state != State.IDLE) {
+                    o.put("sender", currentSender);
+                }
+                if (state == State.PAIRING && currentPin != null && isCurrentWebKey(key)) {
+                    o.put("pin", currentPin);
+                }
+            }
+        } catch (JSONException ignored) {}
+        return o;
+    }
+
+    private static final String[] WEB_STRING_KEYS = {
+            "web_page_title", "web_live", "web_state_idle", "web_state_connecting",
+            "web_state_pairing", "web_state_streaming", "web_state_error", "web_state_offline",
+            "web_detail_idle", "web_detail_connecting", "web_detail_pairing", "web_detail_streaming",
+            "web_detail_offline", "web_pin_title", "web_pin_hint", "web_pin_rescan",
+            "web_steps_title", "web_step1", "web_step2", "web_step3", "web_step4", "web_address",
+    };
+    private static final int[] WEB_STRING_IDS = {
+            R.string.web_page_title, R.string.web_live, R.string.web_state_idle, R.string.web_state_connecting,
+            R.string.web_state_pairing, R.string.web_state_streaming, R.string.web_state_error, R.string.web_state_offline,
+            R.string.web_detail_idle, R.string.web_detail_connecting, R.string.web_detail_pairing, R.string.web_detail_streaming,
+            R.string.web_detail_offline, R.string.web_pin_title, R.string.web_pin_hint, R.string.web_pin_rescan,
+            R.string.web_steps_title, R.string.web_step1, R.string.web_step2, R.string.web_step3, R.string.web_step4, R.string.web_address,
+    };
+
+    /** The phone page opened from the QR code: a self-contained page that polls /api/v1/status. */
+    @Override
+    public String onWebPage() {
+        String template;
+        synchronized (this) {
+            if (webTemplate == null) {
+                webTemplate = readAsset("proyecta_phone.html");
+            }
+            template = webTemplate;
+        }
+        JSONObject data = new JSONObject();
+        try {
+            JSONObject strings = new JSONObject();
+            for (int i = 0; i < WEB_STRING_KEYS.length; i++) {
+                strings.put(WEB_STRING_KEYS[i], getString(WEB_STRING_IDS[i]));
+            }
+            data.put("strings", strings);
+            data.put("name", receiverPrefs.getName());
+            data.put("status", onStatus(""));
+        } catch (JSONException ignored) {}
+        // Escape "<" so no value can close the <script> element
+        String json = data.toString().replace("<", "\\u003c");
+        return template.replace("/*PROYECTA_DATA*/{}", json);
+    }
+
+    private String readAsset(String name) {
+        try (InputStream in = getAssets().open(name)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            LimeLog.warning("Missing asset " + name + ": " + e.getMessage());
+            return "<!DOCTYPE html><title>Proyecta TV</title>";
+        }
+    }
+
+    private boolean isCurrentWebKey(String key) {
+        return key != null && !key.isEmpty() && MessageDigest.isEqual(
+                key.getBytes(StandardCharsets.US_ASCII), webKey.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    private static String newWebKey() {
+        final String alphabet = "abcdefghijkmnpqrstuvwxyz23456789";
+        SecureRandom random = new SecureRandom();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 12; i++) {
+            sb.append(alphabet.charAt(random.nextInt(alphabet.length())));
+        }
+        return sb.toString();
+    }
+
+    /** Invalidates the key in the QR code and shows a new one. */
+    private void rotateWebKey() {
+        webKey = newWebKey();
+        runOnUiThread(this::updateQr);
+    }
+
+    @Override
     public ControlServer.Response onCast(InetAddress sender, JSONObject request) {
         if (!(sender instanceof Inet4Address) && sender.isLinkLocalAddress()) {
             return ControlServer.Response.of(400, "error", "Link-local IPv6 senders are not supported");
@@ -253,6 +382,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             }
             state = State.CONNECTING;
             lastError = null;
+            currentSender = senderName;
         }
 
         new Thread(new Runnable() {
@@ -301,14 +431,23 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             String serverInfo = http.getServerInfo(true);
 
             if (http.getPairState(serverInfo) != PairingManager.PairState.PAIRED) {
+                String pin = PairingManager.generatePinString();
                 synchronized (stateLock) {
                     state = State.PAIRING;
+                    currentPin = pin;
                 }
-                String pin = PairingManager.generatePinString();
                 showPairing(getString(R.string.receiver_status_pairing, senderName), pin);
 
                 PairingManager pm = http.getPairingManager();
-                PairingManager.PairState result = pm.pair(serverInfo, pin);
+                PairingManager.PairState result;
+                try {
+                    result = pm.pair(serverInfo, pin);
+                } finally {
+                    synchronized (stateLock) {
+                        currentPin = null;
+                    }
+                    rotateWebKey();
+                }
                 if (result != PairingManager.PairState.PAIRED) {
                     finishWithError(pairFailureMessage(result));
                     return;
@@ -435,6 +574,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             lastError = message;
             state = State.IDLE;
             streamingHost = null;
+            currentPin = null;
         }
         showStatus(getString(R.string.status_error), message, null, true);
     }
@@ -508,6 +648,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             networkIcon.setAlpha(1f);
             ipPortView.setText(getString(R.string.receiver_ip_port, ip, port));
         }
+        updateQr();
 
         if (changed) {
             // Announce again on the new network so computers can find this TV
@@ -519,6 +660,47 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                     showIdle();
                 }
             }
+        }
+    }
+
+    /** Shows the QR code for phones, or the cast icon while there is no network. Main thread only. */
+    private void updateQr() {
+        if (currentIp == null) {
+            qrContent = null;
+            qrFrame.setBackgroundResource(R.drawable.proyecta_logo_bg);
+            int pad = Math.round(36 * getResources().getDisplayMetrics().density);
+            qrFrame.setPadding(pad, pad, pad, pad);
+            qrView.setImageResource(R.drawable.proyecta_ic_cast);
+            return;
+        }
+        int port = controlServer != null ? controlServer.getPort() : ControlServer.DEFAULT_PORT;
+        String content = "http://" + currentIp + ":" + port + "/?k=" + webKey;
+        if (!content.equals(qrContent)) {
+            qrContent = content;
+            qrFrame.setBackgroundResource(R.drawable.proyecta_qr_bg);
+            int pad = Math.round(10 * getResources().getDisplayMetrics().density);
+            qrFrame.setPadding(pad, pad, pad, pad);
+            qrView.setImageBitmap(createQr(content, 360));
+        }
+    }
+
+    private static Bitmap createQr(String content, int size) {
+        try {
+            Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
+            hints.put(EncodeHintType.MARGIN, 0);
+            BitMatrix m = new QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size, hints);
+            int w = m.getWidth();
+            int h = m.getHeight();
+            int[] pixels = new int[w * h];
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    pixels[y * w + x] = m.get(x, y) ? Color.BLACK : Color.WHITE;
+                }
+            }
+            return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.RGB_565);
+        } catch (WriterException | IllegalArgumentException e) {
+            LimeLog.warning("QR generation failed: " + e.getMessage());
+            return null;
         }
     }
 

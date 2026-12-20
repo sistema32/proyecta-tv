@@ -88,17 +88,20 @@
         android:orientation="horizontal"
         android:padding="24dp">
 
+        <!-- QR code for phones; shows the cast icon instead while there is no network -->
         <FrameLayout
-            android:layout_width="150dp"
-            android:layout_height="150dp"
-            android:background="@drawable/proyecta_logo_bg">
+            android:id="@+id/receiver_qr_frame"
+            android:layout_width="164dp"
+            android:layout_height="164dp"
+            android:background="@drawable/proyecta_qr_bg"
+            android:padding="10dp">
 
             <ImageView
-                android:layout_width="84dp"
-                android:layout_height="84dp"
-                android:layout_gravity="center"
-                android:importantForAccessibility="no"
-                android:src="@drawable/proyecta_ic_cast" />
+                android:id="@+id/receiver_qr"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/receiver_hero_title"
+                android:scaleType="fitCenter" />
         </FrameLayout>
 
         <LinearLayout

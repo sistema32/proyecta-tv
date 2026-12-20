@@ -22,6 +22,9 @@ import java.util.Locale;
  * or stop showing its screen. See PROTOCOL.md for the wire format.
  *
  * Endpoints:
+ *   GET  /               -> page for phones, opened from the QR code on the TV
+ *   GET  /api/v1/status  -> live state for that page; includes the PIN only
+ *                           with the current key from the QR code (?k=...)
  *   GET  /api/v1/info  -> receiver name, id and state
  *   POST /api/v1/cast  -> connect back to the requesting PC and show its screen
  *   POST /api/v1/stop  -> stop the current stream
@@ -39,6 +42,8 @@ public class ControlServer {
 
     public interface Handler {
         JSONObject onInfo();
+        String onWebPage();
+        JSONObject onStatus(String key);
         Response onCast(InetAddress sender, JSONObject request);
         Response onStop(InetAddress sender);
     }
@@ -46,10 +51,22 @@ public class ControlServer {
     public static class Response {
         public final int status;
         public final JSONObject body;
+        public final String html;
 
         public Response(int status, JSONObject body) {
             this.status = status;
             this.body = body;
+            this.html = null;
+        }
+
+        private Response(String html) {
+            this.status = 200;
+            this.body = null;
+            this.html = html;
+        }
+
+        public static Response html(String html) {
+            return new Response(html);
         }
 
         public static Response of(int status, String state, String message) {
@@ -154,8 +171,10 @@ public class ControlServer {
             }
             String method = requestLine[0].toUpperCase(Locale.ROOT);
             String path = requestLine[1];
+            String query = "";
             int queryIdx = path.indexOf('?');
             if (queryIdx >= 0) {
+                query = path.substring(queryIdx + 1);
                 path = path.substring(0, queryIdx);
             }
 
@@ -198,7 +217,11 @@ public class ControlServer {
 
             InetAddress sender = client.getInetAddress();
             Response response;
-            if (path.equals("/api/v1/info") && method.equals("GET")) {
+            if (path.equals("/") && method.equals("GET")) {
+                response = Response.html(handler.onWebPage());
+            } else if (path.equals("/api/v1/status") && method.equals("GET")) {
+                response = new Response(200, handler.onStatus(queryParam(query, "k")));
+            } else if (path.equals("/api/v1/info") && method.equals("GET")) {
                 response = new Response(200, handler.onInfo());
             } else if (path.equals("/api/v1/cast") && method.equals("POST")) {
                 response = handler.onCast(sender, body);
@@ -242,11 +265,33 @@ public class ControlServer {
         return null;
     }
 
+    /** Returns a query parameter made only of letters and digits, or "" if absent. */
+    static String queryParam(String query, String name) {
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0 && pair.substring(0, eq).equals(name)) {
+                String value = pair.substring(eq + 1);
+                return value.matches("[A-Za-z0-9]{1,64}") ? value : "";
+            }
+        }
+        return "";
+    }
+
     private static void writeResponse(OutputStream out, Response response) throws IOException {
-        byte[] body = (response.body != null ? response.body.toString() : "{}")
+        boolean isHtml = response.html != null;
+        byte[] body = (isHtml ? response.html : (response.body != null ? response.body.toString() : "{}"))
                 .getBytes(StandardCharsets.UTF_8);
         String head = "HTTP/1.1 " + response.status + " " + reason(response.status) + "\r\n" +
-                "Content-Type: application/json; charset=utf-8\r\n" +
+                (isHtml
+                        ? "Content-Type: text/html; charset=utf-8\r\n" +
+                          // Self-contained page: nothing is loaded from elsewhere and the
+                          // key in the URL is never sent to another site
+                          "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; " +
+                          "style-src 'unsafe-inline'; img-src data:; connect-src 'self'; " +
+                          "base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n" +
+                          "Referrer-Policy: no-referrer\r\n" +
+                          "X-Content-Type-Options: nosniff\r\n"
+                        : "Content-Type: application/json; charset=utf-8\r\n") +
                 "Cache-Control: no-store\r\n" +
                 "Content-Length: " + body.length + "\r\n" +
                 "Connection: close\r\n\r\n";

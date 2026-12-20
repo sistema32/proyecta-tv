@@ -1,6 +1,6 @@
 # Protocolo de control de Proyecta TV (v1)
 
-El receptor (la TV) expone un servidor HTTP/1.1 simple en el **puerto TCP 47900**. No tiene interfaz web: solo responde JSON a los tres endpoints de abajo, y cualquier otra ruta devuelve `404`. Todos los cuerpos son JSON en UTF-8 y cada respuesta cierra la conexión.
+El receptor (la TV) expone un servidor HTTP/1.1 simple en el **puerto TCP 47900**. Además de la página para celulares (`GET /`), solo responde a los endpoints de abajo; cualquier otra ruta devuelve `404`. Los cuerpos de la API son JSON en UTF-8 y cada respuesta cierra la conexión.
 
 ## Descubrimiento (mDNS / DNS-SD)
 
@@ -8,6 +8,19 @@ El receptor (la TV) expone un servidor HTTP/1.1 simple en el **puerto TCP 47900*
 - Nombre de instancia: el nombre de la TV (editable en la TV)
 - Puerto: el del servidor de control
 - Registros TXT: `id` (identificador estable de la TV), `v` (versión del protocolo, `1`), `api` (puerto de control)
+
+## `GET /` (página para celulares)
+
+El QR de la TV apunta a `http://<ip>:47900/?k=<clave>`. Es una página HTML sin recursos externos (con `Content-Security-Policy` estricta) que consulta `GET /api/v1/status` cada 1,5 s.
+
+## `GET /api/v1/status?k=<clave>`
+
+```json
+{ "name": "Sala 3", "state": "pairing", "sender": "PC-Profesor", "pin": "4827" }
+```
+
+- `state`: `idle`, `connecting`, `pairing` o `streaming`. `lastError` aparece si el último intento falló.
+- `pin` solo se incluye durante `pairing` y si `k` es la clave vigente del QR. La clave es aleatoria (12 caracteres) y cambia al terminar cada emparejamiento, salga bien o mal.
 
 ## `GET /api/v1/info`
 
