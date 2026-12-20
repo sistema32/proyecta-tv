@@ -24,7 +24,11 @@ public static class NetInfo
             var ip = nic.GetIPProperties().UnicastAddresses
                 .FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork)?.Address.ToString() ?? "-";
             var kind = nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? "Wi-Fi" : "Cable";
-            return ($"{kind} ({nic.Name})", ip);
+            // Windows names adapters "Wi-Fi" or "Ethernet" by default; only add the name when it says more
+            var label = nic.Name.Equals(kind, StringComparison.OrdinalIgnoreCase)
+                        || nic.Name.StartsWith("Ethernet", StringComparison.OrdinalIgnoreCase)
+                ? kind : $"{kind} ({nic.Name})";
+            return (label, ip);
         }
         catch (Exception)
         {
