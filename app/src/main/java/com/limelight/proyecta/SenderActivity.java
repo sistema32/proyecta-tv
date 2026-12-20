@@ -1,0 +1,912 @@
+package com.limelight.proyecta;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.limelight.BuildConfig;
+import com.limelight.R;
+
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Proyecta on a phone or tablet: pick a TV and show photos, videos, PDF files or a photo taken
+ * right now on it, then move through them from the phone. Also opens from "Share → Proyecta"
+ * in other apps. Uses the same requests as the Windows app (PROTOCOL.md, "Mostrar archivos").
+ */
+public class SenderActivity extends Activity implements TvFinder.Listener {
+    private static final int REQ_MEDIA = 1;
+    private static final int REQ_PDF = 2;
+    private static final int REQ_CAMERA = 3;
+    private static final int REQ_QR = 4;
+    private static final int PERM_QR = 10;
+    private static final int PERM_PHOTO = 11;
+    private static final long POLL_MS = 1500;
+
+    private enum Screen { HOME, TV, SENDING, CONTROL }
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService work = Executors.newSingleThreadExecutor();
+    private SenderPrefs prefs;
+    private SenderTvs tvs;
+    private TvFinder finder;
+    private SenderUi ui;
+    private LinearLayout column;
+    private ScrollView scroll;
+    private SettingsPanel settings;
+    private View settingsButton;
+
+    private Screen screen = Screen.HOME;
+    private SenderTvs.Tv selected;
+    private List<Uri> pending;
+    private SenderLinks.Target connecting;
+    private LinearLayout tvList;
+
+    // Sending and controlling a presentation
+    private volatile boolean cancelled;
+    private ProyectaClient client;
+    private String session;
+    private TextView statusText;
+    private TextView detailText;
+    private ProgressBar progress;
+    private TextView counterText;
+    private TextView pauseButton;
+    private boolean paused;
+
+    private final Runnable poll = this::pollShow;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = new SenderPrefs(this);
+        tvs = prefs.loadTvs();
+        ui = new SenderUi(this);
+        finder = new TvFinder(this, this);
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(SenderUi.BACKGROUND);
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout center = new LinearLayout(this);
+        center.setGravity(Gravity.CENTER_HORIZONTAL);
+        column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(ui.dp(20), ui.dp(16), ui.dp(20), ui.dp(28));
+        center.addView(column, new LinearLayout.LayoutParams(columnWidth(), ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroll.addView(center, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        settings = new SettingsPanel(this);
+        root.addView(settings, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        SenderUi.fitSystemBars(root);
+
+        takeShared(getIntent());
+        showHome();
+    }
+
+    /** At most 560dp wide, so a tablet shows a column instead of stretched cards. */
+    private int columnWidth() {
+        float d = getResources().getDisplayMetrics().density;
+        float widthDp = getResources().getDisplayMetrics().widthPixels / d;
+        return widthDp > 600 ? ui.dp(560) : ViewGroup.LayoutParams.MATCH_PARENT;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (takeShared(intent) && (screen == Screen.HOME || screen == Screen.TV)) {
+            if (screen == Screen.TV && selected != null) {
+                sendPending();
+            } else {
+                showHome();
+            }
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (screen == Screen.HOME) {
+            lookForTvs();
+        }
+        if (screen == Screen.CONTROL) {
+            main.removeCallbacks(poll);
+            main.post(poll);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        finder.stop();
+        main.removeCallbacks(poll);
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        finder.shutdown();
+        work.shutdownNow();
+        main.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    /** "Share → Proyecta" from another app: keeps the files until a TV is chosen. */
+    private boolean takeShared(Intent intent) {
+        if (intent == null) {
+            return false;
+        }
+        List<Uri> uris = new ArrayList<>();
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (uri != null) {
+                uris.add(uri);
+            }
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+            ArrayList<Uri> list = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (list != null) {
+                uris.addAll(list);
+            }
+        }
+        if (uris.isEmpty()) {
+            return false;
+        }
+        pending = uris;
+        return true;
+    }
+
+    // ---- Home: choose a TV ----
+
+    private void showHome() {
+        screen = Screen.HOME;
+        selected = null;
+        main.removeCallbacks(poll);
+        column.removeAllViews();
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.proyecta_ic_cast);
+        logo.setBackgroundResource(R.drawable.proyecta_logo_bg);
+        logo.setPadding(ui.dp(7), ui.dp(7), ui.dp(7), ui.dp(7));
+        bar.addView(logo, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
+        TextView app = ui.text(getString(R.string.sender_app_name), 20, SenderUi.WHITE);
+        app.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams appLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        appLp.leftMargin = ui.dp(12);
+        bar.addView(app, appLp);
+        ImageView gear = new ImageView(this);
+        gear.setImageResource(R.drawable.ic_settings);
+        gear.setContentDescription(getString(R.string.receiver_settings));
+        gear.setBackgroundResource(R.drawable.proyecta_tile);
+        gear.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10));
+        gear.setFocusable(true);
+        gear.setClickable(true);
+        gear.setOnClickListener(v -> openSettings());
+        settingsButton = gear;
+        bar.addView(gear, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
+        column.addView(bar, SenderUi.matchWidth(ui.dp(24)));
+
+        column.addView(ui.title(getString(R.string.sender_home_title)));
+        String sub = pending != null
+                ? getResources().getQuantityString(R.plurals.sender_home_pending, pending.size(), pending.size())
+                : getString(R.string.sender_home_subtitle);
+        TextView subView = ui.text(sub, 15, pending != null ? SenderUi.VALUE : SenderUi.SECONDARY);
+        subView.setPadding(0, ui.dp(4), 0, 0);
+        column.addView(subView);
+
+        column.addView(ui.section(getString(R.string.sender_section_tvs)));
+        tvList = new LinearLayout(this);
+        tvList.setOrientation(LinearLayout.VERTICAL);
+        column.addView(tvList, SenderUi.matchWidth(0));
+        renderTvs();
+
+        column.addView(ui.section(getString(R.string.sender_section_other)));
+        column.addView(ui.actionCard(getString(R.string.sender_scan_qr), getString(R.string.sender_scan_qr_detail),
+                R.drawable.proyecta_ic_qr, SenderUi.PURPLE, v -> scanQr()), SenderUi.matchWidth(ui.dp(10)));
+        column.addView(ui.actionCard(getString(R.string.sender_type_code), getString(R.string.sender_type_code_detail),
+                R.drawable.proyecta_ic_keyboard, SenderUi.PURPLE, v -> typeCode()), SenderUi.matchWidth(0));
+
+        scroll.scrollTo(0, 0);
+        lookForTvs();
+    }
+
+    private void lookForTvs() {
+        finder.start();
+        for (SenderTvs.Tv tv : tvs.ordered()) {
+            if (!tv.address.isEmpty()) {
+                finder.probe(tv.address, tv.port, true);
+            }
+        }
+    }
+
+    private void renderTvs() {
+        if (tvList == null || screen != Screen.HOME) {
+            return;
+        }
+        tvList.removeAllViews();
+        List<SenderTvs.Tv> list = tvs.ordered();
+        if (list.isEmpty()) {
+            TextView searching = ui.text(getString(R.string.sender_searching), 15, SenderUi.SECONDARY);
+            searching.setPadding(ui.dp(4), 0, 0, 0);
+            tvList.addView(searching);
+            return;
+        }
+        for (final SenderTvs.Tv tv : list) {
+            String name = tv.name.isEmpty() ? tv.address : tv.name;
+            View card = ui.actionCard(name, tvDetail(tv), R.drawable.proyecta_ic_tv,
+                    tv.online ? SenderUi.GREEN : 0xFF3A4652, v -> selectTv(tv));
+            card.setOnLongClickListener(v -> {
+                confirmForget(tv);
+                return true;
+            });
+            tvList.addView(card, SenderUi.matchWidth(ui.dp(10)));
+        }
+    }
+
+    private String tvDetail(SenderTvs.Tv tv) {
+        if (!tv.online) {
+            return getString(R.string.sender_tv_offline);
+        }
+        int state = "streaming".equals(tv.state) ? R.string.sender_tv_streaming
+                : tv.showing ? R.string.sender_tv_showing
+                : R.string.sender_tv_free;
+        return getString(state) + " · " + tv.address;
+    }
+
+    private void confirmForget(final SenderTvs.Tv tv) {
+        new AlertDialog.Builder(this)
+                .setMessage(getString(R.string.sender_forget_tv, tv.name.isEmpty() ? tv.address : tv.name))
+                .setPositiveButton(R.string.devices_forget_button, (d, w) -> {
+                    tvs.forget(tv);
+                    prefs.saveTvs(tvs);
+                    renderTvs();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    @Override
+    public void onTv(String id, String name, String address, int port, JSONObject info) {
+        SenderTvs.Tv tv = tvs.seen(id, name, address, port, info.optString("state", ""), info.has("show"));
+        if (tv.lastUsed > 0) {
+            prefs.saveTvs(tvs);
+        }
+        renderTvs();
+        if (connecting != null && connecting.address.equals(address) && connecting.port == port) {
+            connecting = null;
+            if (screen == Screen.HOME) {
+                selectTv(tv);
+            }
+        }
+    }
+
+    @Override
+    public void onNoAnswer(String address, int port) {
+        SenderTvs.Tv tv = tvs.find("", address, port);
+        if (tv != null) {
+            tv.online = false;
+        }
+        renderTvs();
+        if (connecting != null && connecting.address.equals(address) && connecting.port == port) {
+            connecting = null;
+            message(getString(R.string.sender_no_answer, address));
+        }
+    }
+
+    private void connectTo(SenderLinks.Target target) {
+        connecting = target;
+        Toast.makeText(this, R.string.sender_connecting, Toast.LENGTH_SHORT).show();
+        finder.probe(target.address, target.port, true);
+    }
+
+    private void scanQr() {
+        if (needsCamera(PERM_QR)) {
+            return;
+        }
+        try {
+            startActivityForResult(new Intent(this, QrScanActivity.class), REQ_QR);
+        } catch (ActivityNotFoundException e) {
+            message(getString(R.string.sender_no_camera));
+        }
+    }
+
+    private void typeCode() {
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setHint("K7-4F");
+        input.setSingleLine(true);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.sender_type_code)
+                .setMessage(R.string.sender_type_code_message)
+                .setView(input)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    String ownIp = TvFinder.localIpv4();
+                    if (ownIp == null) {
+                        message(getString(R.string.sender_no_network));
+                        return;
+                    }
+                    SenderLinks.Target t = SenderLinks.fromRoomCode(input.getText().toString(), ownIp);
+                    if (t == null) {
+                        message(getString(R.string.sender_bad_code));
+                    } else {
+                        connectTo(t);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    // ---- A TV: choose what to show ----
+
+    private void selectTv(SenderTvs.Tv tv) {
+        selected = tv;
+        if (pending != null && !pending.isEmpty()) {
+            sendPending();
+        } else {
+            showTv();
+        }
+    }
+
+    private void sendPending() {
+        List<Uri> uris = pending;
+        pending = null;
+        startSend(uris);
+    }
+
+    private void showTv() {
+        screen = Screen.TV;
+        main.removeCallbacks(poll);
+        column.removeAllViews();
+        column.addView(backRow(getString(R.string.sender_back_tvs), v -> showHome()), SenderUi.matchWidth(ui.dp(16)));
+        column.addView(ui.title(selected.name.isEmpty() ? selected.address : selected.name));
+        TextView detail = ui.text(tvDetail(selected), 15, SenderUi.SECONDARY);
+        detail.setPadding(0, ui.dp(4), 0, 0);
+        column.addView(detail);
+
+        column.addView(ui.section(getString(R.string.sender_section_show)));
+        column.addView(ui.actionCard(getString(R.string.sender_media), getString(R.string.sender_media_detail),
+                R.drawable.proyecta_ic_photos, SenderUi.BLUE, v -> pickMedia()), SenderUi.matchWidth(ui.dp(10)));
+        column.addView(ui.actionCard(getString(R.string.sender_pdf), getString(R.string.sender_pdf_detail),
+                R.drawable.proyecta_ic_pdf, SenderUi.ORANGE, v -> pickPdf()), SenderUi.matchWidth(ui.dp(10)));
+        column.addView(ui.actionCard(getString(R.string.sender_photo), getString(R.string.sender_photo_detail),
+                R.drawable.proyecta_ic_camera, SenderUi.GREEN, v -> takePhoto()), SenderUi.matchWidth(ui.dp(16)));
+
+        TextView hint = ui.text(getString(R.string.sender_first_time_hint), 14, SenderUi.SECONDARY);
+        hint.setPadding(ui.dp(4), 0, ui.dp(4), 0);
+        column.addView(hint);
+        scroll.scrollTo(0, 0);
+    }
+
+    private View backRow(String label, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setBackgroundResource(R.drawable.proyecta_tile);
+        row.setPadding(ui.dp(10), ui.dp(8), ui.dp(16), ui.dp(8));
+        row.setOnClickListener(click);
+        ImageView arrow = new ImageView(this);
+        arrow.setImageResource(R.drawable.proyecta_ic_back);
+        row.addView(arrow, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
+        TextView t = ui.text(label, 15, SenderUi.WHITE);
+        t.setPadding(ui.dp(8), 0, 0, 0);
+        row.addView(t);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return wrap;
+    }
+
+    private void pickMedia() {
+        Intent intent;
+        if (Build.VERSION.SDK_INT >= 33) {
+            // Android's photo picker: photos and videos, no permission needed
+            intent = new Intent("android.provider.action.PICK_IMAGES");
+            intent.putExtra("android.provider.extra.PICK_IMAGES_MAX", ShowRequest.MAX_FILES);
+        } else {
+            intent = new Intent(Intent.ACTION_GET_CONTENT);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+        }
+        pick(intent, REQ_MEDIA);
+    }
+
+    private void pickPdf() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/pdf");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        pick(intent, REQ_PDF);
+    }
+
+    private void takePhoto() {
+        if (needsCamera(PERM_PHOTO)) {
+            return;
+        }
+        //noinspection ResultOfMethodCallIgnored
+        PhotoProvider.photoFile(this).delete();
+        Uri out = PhotoProvider.photoUri(this);
+        Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        intent.putExtra(MediaStore.EXTRA_OUTPUT, out);
+        intent.setClipData(ClipData.newRawUri("", out));
+        intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        pick(intent, REQ_CAMERA);
+    }
+
+    private void pick(Intent intent, int request) {
+        try {
+            startActivityForResult(intent, request);
+        } catch (ActivityNotFoundException e) {
+            message(getString(request == REQ_CAMERA ? R.string.sender_no_camera : R.string.sender_no_picker));
+        }
+    }
+
+    /** True if the camera permission is being asked for; the action continues once granted. */
+    private boolean needsCamera(int request) {
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, request);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (!granted) {
+            message(getString(R.string.sender_camera_denied));
+        } else if (requestCode == PERM_QR) {
+            scanQr();
+        } else if (requestCode == PERM_PHOTO) {
+            takePhoto();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK) {
+            return;
+        }
+        if (requestCode == REQ_QR) {
+            SenderLinks.Target t = SenderLinks.parseQr(data != null ? data.getStringExtra(QrScanActivity.EXTRA_TEXT) : null);
+            if (t == null) {
+                message(getString(R.string.sender_bad_qr));
+            } else {
+                connectTo(t);
+            }
+            return;
+        }
+        if (selected == null) {
+            return;
+        }
+        List<Uri> uris = new ArrayList<>();
+        if (requestCode == REQ_CAMERA) {
+            if (PhotoProvider.photoFile(this).length() > 0) {
+                uris.add(PhotoProvider.photoUri(this));
+            }
+        } else if (data != null) {
+            ClipData clip = data.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    if (clip.getItemAt(i).getUri() != null) {
+                        uris.add(clip.getItemAt(i).getUri());
+                    }
+                }
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+        }
+        if (!uris.isEmpty()) {
+            startSend(uris);
+        }
+    }
+
+    // ---- Sending ----
+
+    private void startSend(final List<Uri> uris) {
+        screen = Screen.SENDING;
+        cancelled = false;
+        finder.stop();
+        column.removeAllViews();
+        column.addView(ui.title(getString(R.string.sender_sending_to, selected.name.isEmpty() ? selected.address : selected.name)));
+        statusText = ui.text(getString(R.string.sender_preparing), 18, SenderUi.WHITE);
+        statusText.setPadding(0, ui.dp(24), 0, ui.dp(4));
+        column.addView(statusText);
+        detailText = ui.text("", 15, SenderUi.SECONDARY);
+        column.addView(detailText);
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setMax(1000);
+        LinearLayout.LayoutParams lp = SenderUi.matchWidth(ui.dp(24));
+        lp.topMargin = ui.dp(16);
+        column.addView(progress, lp);
+        column.addView(ui.button(getString(android.R.string.cancel), 0xFF26313C, v -> cancelSend()), SenderUi.matchWidth(0));
+
+        final SenderTvs.Tv tv = selected;
+        work.execute(() -> send(tv, uris));
+    }
+
+    private void cancelSend() {
+        cancelled = true;
+        final ProyectaClient c = client;
+        final String s = session;
+        if (c != null && s != null) {
+            work.execute(() -> c.control(s, "stop"));
+        }
+        showTv();
+    }
+
+    /** Background thread. */
+    private void send(SenderTvs.Tv tv, List<Uri> uris) {
+        SendFiles.Result r = SendFiles.prepare(this, uris);
+        if (cancelled) {
+            return;
+        }
+        if (r.error != 0) {
+            failSend(getString(r.error));
+            return;
+        }
+        int n = r.items.size();
+        String[] names = new String[n];
+        long[] sizes = new long[n];
+        for (int i = 0; i < n; i++) {
+            names[i] = r.items.get(i).name;
+            sizes[i] = r.items.get(i).size;
+        }
+        final boolean firstTime = tv.token.isEmpty();
+        main.post(() -> {
+            statusText.setText(firstTime ? R.string.sender_waiting_approval : R.string.sender_connecting);
+            detailText.setText(firstTime ? getString(R.string.sender_waiting_approval_detail) : "");
+        });
+
+        ProyectaClient c = new ProyectaClient(tv.address, tv.port);
+        client = c;
+        ProyectaClient.Answer a = c.startShow(prefs.getName(), tv.token, names, sizes, 0);
+        if (cancelled) {
+            return;
+        }
+        if (!a.ok()) {
+            failSend(explain(a));
+            return;
+        }
+        String token = a.body.optString("token", "");
+        session = a.body.optString("session", "");
+        main.post(() -> {
+            if (!token.isEmpty()) {
+                tv.token = token;
+            }
+            tvs.used(tv, System.currentTimeMillis());
+            prefs.saveTvs(tvs);
+        });
+
+        final long total = r.totalBytes();
+        long done = 0;
+        for (int i = 0; i < n; i++) {
+            if (cancelled) {
+                return;
+            }
+            final int index = i;
+            final long before = done;
+            main.post(() -> {
+                statusText.setText(getString(R.string.sender_uploading, index + 1, n));
+                detailText.setText(names[index]);
+                progress.setIndeterminate(false);
+            });
+            SendFiles.Item item = r.items.get(i);
+            ProyectaClient.Answer up;
+            try (InputStream in = item.open(getContentResolver())) {
+                up = c.upload(session, i, in, item.size, sent -> {
+                    final int permille = total > 0 ? (int) ((before + sent) * 1000 / total) : 0;
+                    main.post(() -> progress.setProgress(permille));
+                });
+            } catch (IOException | SecurityException e) {
+                up = new ProyectaClient.Answer(0, null);
+            }
+            if (!up.ok()) {
+                if (!cancelled) {
+                    failSend(up.status == 0 ? getString(R.string.sender_upload_failed) : explain(up));
+                }
+                return;
+            }
+            done += item.size;
+        }
+        ProyectaClient.Answer start = c.control(session, "start");
+        if (cancelled) {
+            return;
+        }
+        if (!start.ok()) {
+            failSend(explain(start));
+            return;
+        }
+        ShowSession.deleteTree(SendFiles.workDir(this));
+        main.post(this::showControl);
+    }
+
+    private String explain(ProyectaClient.Answer a) {
+        if (a.status == 0) {
+            return getString(R.string.sender_no_answer, selected != null ? selected.address : "");
+        }
+        if (a.status == 403) {
+            return getString(R.string.sender_rejected);
+        }
+        String m = a.message();
+        return m.isEmpty() ? getString(R.string.sender_failed, a.status) : m;
+    }
+
+    private void failSend(final String text) {
+        main.post(() -> {
+            if (screen != Screen.SENDING) {
+                return;
+            }
+            showTv();
+            message(text);
+        });
+    }
+
+    // ---- Controlling the presentation ----
+
+    private void showControl() {
+        screen = Screen.CONTROL;
+        paused = false;
+        column.removeAllViews();
+        TextView label = ui.text(getString(R.string.sender_showing_on,
+                selected.name.isEmpty() ? selected.address : selected.name), 16, SenderUi.SECONDARY);
+        column.addView(label);
+        counterText = ui.text("1", 56, SenderUi.WHITE);
+        counterText.setTypeface(Typeface.DEFAULT_BOLD);
+        counterText.setGravity(Gravity.CENTER);
+        counterText.setPadding(0, ui.dp(24), 0, ui.dp(24));
+        column.addView(counterText, SenderUi.matchWidth(0));
+
+        LinearLayout row = new LinearLayout(this);
+        TextView prev = ui.button(getString(R.string.sender_prev), 0xFF26313C, v -> control("prev"));
+        TextView next = ui.button(getString(R.string.sender_next), SenderUi.BLUE, v -> control("next"));
+        prev.setMinHeight(ui.dp(96));
+        next.setMinHeight(ui.dp(96));
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        half.rightMargin = ui.dp(10);
+        row.addView(prev, half);
+        row.addView(next, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        column.addView(row, SenderUi.matchWidth(ui.dp(10)));
+
+        pauseButton = ui.button(getString(R.string.sender_pause), 0xFF26313C, v -> control("pause"));
+        column.addView(pauseButton, SenderUi.matchWidth(ui.dp(10)));
+        column.addView(ui.button(getString(R.string.sender_stop), SenderUi.RED, v -> control("stop")),
+                SenderUi.matchWidth(ui.dp(20)));
+        TextView hint = ui.text(getString(R.string.sender_volume_hint), 14, SenderUi.SECONDARY);
+        hint.setGravity(Gravity.CENTER);
+        column.addView(hint, SenderUi.matchWidth(0));
+        next.requestFocus();
+        main.removeCallbacks(poll);
+        main.post(poll);
+    }
+
+    private void control(final String action) {
+        final ProyectaClient c = client;
+        final String s = session;
+        if (c == null || s == null) {
+            return;
+        }
+        if (action.equals("stop")) {
+            showTv();
+        }
+        work.execute(() -> {
+            ProyectaClient.Answer a = c.control(s, action);
+            if (!action.equals("stop")) {
+                if (a.status == 409 || a.status == 404) {
+                    main.post(this::presentationEnded);
+                } else {
+                    main.post(poll);
+                }
+            }
+        });
+    }
+
+    /** Asks the TV where the presentation is, every 1.5 s while the controls show. */
+    private void pollShow() {
+        main.removeCallbacks(poll);
+        if (screen != Screen.CONTROL || client == null) {
+            return;
+        }
+        final ProyectaClient c = client;
+        work.execute(() -> {
+            ProyectaClient.Answer a = c.info(3000);
+            main.post(() -> {
+                if (screen != Screen.CONTROL) {
+                    return;
+                }
+                if (a.ok()) {
+                    JSONObject show = a.body.optJSONObject("show");
+                    if (show == null || !show.optBoolean("mine", false)) {
+                        presentationEnded();
+                        return;
+                    }
+                    counterText.setText(getString(R.string.sender_counter,
+                            show.optInt("index", 0) + 1, show.optInt("count", 1)));
+                    paused = show.optBoolean("paused", false);
+                    pauseButton.setText(paused ? R.string.sender_resume : R.string.sender_pause);
+                }
+                main.postDelayed(poll, POLL_MS);
+            });
+        });
+    }
+
+    private void presentationEnded() {
+        if (screen != Screen.CONTROL) {
+            return;
+        }
+        showTv();
+        Toast.makeText(this, R.string.sender_ended, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (screen == Screen.CONTROL) {
+            // The volume buttons work as a presentation clicker
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_VOLUME_UP:
+                case KeyEvent.KEYCODE_PAGE_DOWN:
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    control("next");
+                    return true;
+                case KeyEvent.KEYCODE_VOLUME_DOWN:
+                case KeyEvent.KEYCODE_PAGE_UP:
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    control("prev");
+                    return true;
+                default:
+                    break;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (settings.isOpen()) {
+            settings.close();
+            return;
+        }
+        switch (screen) {
+            case CONTROL:
+                new AlertDialog.Builder(this)
+                        .setMessage(R.string.sender_stop_confirm)
+                        .setPositiveButton(R.string.sender_stop, (d, w) -> control("stop"))
+                        .setNegativeButton(R.string.sender_keep_showing, null)
+                        .show();
+                return;
+            case SENDING:
+                cancelSend();
+                return;
+            case TV:
+                showHome();
+                return;
+            default:
+                super.onBackPressed();
+        }
+    }
+
+    // ---- Settings ----
+
+    private void openSettings() {
+        if (settings.isOpen()) {
+            settings.refresh();
+        } else {
+            settings.open(this::fillSettings, settingsButton);
+        }
+    }
+
+    private void fillSettings(SettingsPanel p) {
+        p.section(getString(R.string.sender_section_device));
+        p.row(getString(R.string.sender_name), getString(R.string.sender_name_hint), prefs.getName(), true,
+                this::renameDevice);
+        p.row(getString(R.string.sender_saved_tvs), getString(R.string.sender_saved_tvs_hint),
+                String.valueOf(tvs.size()), true, this::forgetAll);
+        p.section(getString(R.string.sender_section_mode));
+        p.row(getString(R.string.sender_use_as_screen), getString(R.string.sender_use_as_screen_hint), null, true,
+                this::useAsScreen);
+        p.section(getString(R.string.section_info));
+        p.row(getString(R.string.about_title), null, "v" + BuildConfig.VERSION_NAME, true, () ->
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.about_title)
+                        .setMessage(getString(R.string.about_message, BuildConfig.VERSION_NAME))
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show());
+    }
+
+    private void renameDevice() {
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        input.setText(prefs.getName());
+        input.setSelectAllOnFocus(true);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.sender_name)
+                .setMessage(R.string.sender_name_hint)
+                .setView(input)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (!name.isEmpty()) {
+                        prefs.setName(name);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .setOnDismissListener(d -> settings.refresh())
+                .show();
+    }
+
+    private void forgetAll() {
+        if (tvs.size() == 0) {
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setMessage(R.string.sender_forget_all)
+                .setPositiveButton(R.string.devices_forget_button, (d, w) -> {
+                    tvs.forgetAll();
+                    prefs.saveTvs(tvs);
+                    renderTvs();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .setOnDismissListener(d -> settings.refresh())
+                .show();
+    }
+
+    private void useAsScreen() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.sender_use_as_screen)
+                .setMessage(R.string.sender_use_as_screen_confirm)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    DeviceMode.set(this, DeviceMode.Mode.SCREEN);
+                    startActivity(new Intent(this, ReceiverActivity.class));
+                    finish();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void message(String text) {
+        new AlertDialog.Builder(this)
+                .setMessage(text)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+}

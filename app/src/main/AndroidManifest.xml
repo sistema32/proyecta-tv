@@ -13,6 +13,14 @@
     <!-- Proyecta: the Wi-Fi network name (SSID) is only readable with location permission -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Proyecta on phones: read a TV's QR code and take photos to show (never required, TVs have no camera) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera.autofocus"
+        android:required="false" />
     <!-- Proyecta: optional "open when the TV turns on" -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -104,12 +112,12 @@
              in each activity even though it is implied by targeting API 24+ -->
 
         <!-- Proyecta: receiver home screen, the app's entry point -->
+        <!-- Proyecta: entry point; opens the TV screen or the sending screen depending on the device -->
         <activity
-            android:name=".proyecta.ReceiverActivity"
+            android:name=".proyecta.LauncherActivity"
             android:exported="true"
-            android:launchMode="singleTask"
-            android:resizeableActivity="true"
-            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection">
+            android:theme="@style/ProyectaPhoneTheme"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
@@ -117,6 +125,44 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- The TV screen: QR code, room code, receives from computers and phones -->
+        <activity
+            android:name=".proyecta.ReceiverActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection" />
+        <!-- Phones and tablets: send photos, videos, PDF files and photos taken now to a TV -->
+        <activity
+            android:name=".proyecta.SenderActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:label="@string/sender_share_label"
+            android:theme="@style/ProyectaPhoneTheme"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".proyecta.QrScanActivity"
+            android:exported="false"
+            android:screenOrientation="locked"
+            android:theme="@style/ProyectaPhoneTheme" />
+        <!-- The one file the camera app saves a photo into -->
+        <provider
+            android:name=".proyecta.PhotoProvider"
+            android:authorities="${applicationId}.photos"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <!-- Pictures, PDF pages and videos sent from a computer -->
         <activity
             android:name=".proyecta.SlideshowActivity"

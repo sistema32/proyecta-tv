@@ -209,6 +209,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
 
         bindHomeViews();
         orientation = getResources().getConfiguration().orientation;
+        // Phones and tablets draw under the status and navigation bars (Android 15+); TVs have none
+        SenderUi.fitSystemBars(findViewById(android.R.id.content));
         // The settings page goes under the screen saver, which must cover everything
         settingsPanel = new SettingsPanel(this);
         addContentView(settingsPanel, new ViewGroup.LayoutParams(
@@ -1470,6 +1472,12 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                     refreshSettings();
                 });
 
+        // A tablet or Android box set up as a screen can switch to sending (not offered on TVs)
+        if (!DeviceMode.isTelevision(this)) {
+            p.row(getString(R.string.pref_use_as_sender), getString(R.string.pref_use_as_sender_hint), null, true,
+                    this::useAsSender);
+        }
+
         p.section(getString(R.string.section_security));
         p.row(getString(R.string.pref_admin_pin), getString(R.string.pref_admin_pin_hint),
                 getString(receiverPrefs.hasAdminPin() ? R.string.value_on : R.string.value_off), true,
@@ -1479,6 +1487,19 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         p.row(getString(R.string.settings_diagnostics), getString(R.string.pref_diagnostics_hint), null, true,
                 this::showDiagnosticsDialog);
         p.row(getString(R.string.about_title), null, "v" + BuildConfig.VERSION_NAME, true, this::showAboutDialog);
+    }
+
+    private void useAsSender() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.pref_use_as_sender)
+                .setMessage(R.string.pref_use_as_sender_confirm)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    DeviceMode.set(this, DeviceMode.Mode.SENDER);
+                    startActivity(new Intent(this, SenderActivity.class));
+                    finish();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private int pairedComputerCount() {

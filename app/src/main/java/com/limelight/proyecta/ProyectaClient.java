@@ -1,0 +1,192 @@
+package com.limelight.proyecta;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * What a phone says to a TV, over the control protocol in PROTOCOL.md: ask for its state and
+ * send files to show. The same requests the Windows app makes (ReceiverClient.cs).
+ * Blocking calls: run them off the main thread.
+ */
+final class ProyectaClient {
+
+    /** HTTP status and JSON body of an answer. Status 0 means the TV did not answer. */
+    static final class Answer {
+        final int status;
+        final JSONObject body;
+
+        Answer(int status, JSONObject body) {
+            this.status = status;
+            this.body = body != null ? body : new JSONObject();
+        }
+
+        boolean ok() {
+            return status >= 200 && status < 300;
+        }
+
+        /** The TV's own explanation, when it gives one. */
+        String message() {
+            return body.optString("message", "");
+        }
+    }
+
+    interface Progress {
+        void onBytes(long sent);
+    }
+
+    private final String address;
+    private final int port;
+
+    ProyectaClient(String address, int port) {
+        this.address = address;
+        this.port = port;
+    }
+
+    private URL url(String path) throws IOException {
+        return new URL("http", address, port, path);
+    }
+
+    Answer info(int timeoutMs) {
+        return request("GET", "/api/v1/info", null, timeoutMs, timeoutMs);
+    }
+
+    /**
+     * Asks to show files. The first time, someone accepts on the TV with the remote, so this
+     * can wait up to about a minute.
+     */
+    Answer startShow(String sender, String token, String[] names, long[] sizes, int interval) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("sender", sender);
+            o.put("interval", interval);
+            if (token != null && !token.isEmpty()) {
+                o.put("token", token);
+            }
+            org.json.JSONArray files = new org.json.JSONArray();
+            for (int i = 0; i < names.length; i++) {
+                JSONObject f = new JSONObject();
+                f.put("name", names[i]);
+                f.put("size", sizes[i]);
+                files.put(f);
+            }
+            o.put("files", files);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        return request("POST", "/api/v1/show", o, 5000, 75000);
+    }
+
+    Answer upload(String session, int index, InputStream in, long size, Progress progress) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) url("/api/v1/show/file?s=" + session + "&i=" + index).openConnection();
+            c.setRequestMethod("PUT");
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(60000);
+            c.setDoOutput(true);
+            c.setFixedLengthStreamingMode(size);
+            c.setRequestProperty("Content-Type", "application/octet-stream");
+            byte[] buffer = new byte[64 * 1024];
+            long sent = 0;
+            try (OutputStream out = c.getOutputStream()) {
+                int n;
+                while (sent < size && (n = in.read(buffer, 0, (int) Math.min(buffer.length, size - sent))) > 0) {
+                    out.write(buffer, 0, n);
+                    sent += n;
+                    if (progress != null) {
+                        progress.onBytes(sent);
+                    }
+                }
+            }
+            if (sent != size) {
+                c.disconnect();
+                return new Answer(0, error("The file changed while sending it"));
+            }
+            return read(c);
+        } catch (IOException e) {
+            return new Answer(0, error(e.getMessage()));
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
+    Answer control(String session, String action) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("session", session);
+            o.put("action", action);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        return request("POST", "/api/v1/show/control", o, 4000, 8000);
+    }
+
+    private Answer request(String method, String path, JSONObject body, int connectMs, int readMs) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) url(path).openConnection();
+            c.setRequestMethod(method);
+            c.setConnectTimeout(connectMs);
+            c.setReadTimeout(readMs);
+            if (body != null) {
+                byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+                c.setDoOutput(true);
+                c.setFixedLengthStreamingMode(bytes.length);
+                c.setRequestProperty("Content-Type", "application/json");
+                try (OutputStream out = c.getOutputStream()) {
+                    out.write(bytes);
+                }
+            }
+            return read(c);
+        } catch (IOException e) {
+            return new Answer(0, error(e.getMessage()));
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
+    private static Answer read(HttpURLConnection c) throws IOException {
+        int status = c.getResponseCode();
+        InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+        String text = "";
+        if (in != null) {
+            try (InputStream s = in) {
+                ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                byte[] b = new byte[4096];
+                int n;
+                while ((n = s.read(b)) > 0) {
+                    buf.write(b, 0, n);
+                }
+                text = new String(buf.toByteArray(), StandardCharsets.UTF_8);
+            }
+        }
+        JSONObject o;
+        try {
+            o = text.isEmpty() ? new JSONObject() : new JSONObject(text);
+        } catch (JSONException e) {
+            o = error("Unexpected answer");
+        }
+        return new Answer(status, o);
+    }
+
+    private static JSONObject error(String message) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("state", "error");
+            o.put("message", message != null ? message : "");
+        } catch (JSONException ignored) {}
+        return o;
+    }
+}

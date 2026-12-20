@@ -334,10 +334,36 @@ public class SlideshowActivity extends Activity {
         BitmapFactory.Options opts = new BitmapFactory.Options();
         opts.inSampleSize = sample;
         try {
-            return BitmapFactory.decodeFile(path, opts);
+            return uprightPicture(BitmapFactory.decodeFile(path, opts), path);
         } catch (OutOfMemoryError e) {
             return null;
         }
+    }
+
+    /**
+     * Phones save most photos sideways and note how to turn them in the EXIF data;
+     * without this, a portrait photo shows lying down.
+     */
+    private static Bitmap uprightPicture(Bitmap bitmap, String path) {
+        if (bitmap == null) {
+            return null;
+        }
+        int orientation;
+        try {
+            orientation = new android.media.ExifInterface(path).getAttributeInt(
+                    android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL);
+        } catch (IOException | RuntimeException e) {
+            return bitmap;
+        }
+        android.graphics.Matrix m = ExifTurn.matrix(orientation);
+        if (m == null) {
+            return bitmap;
+        }
+        Bitmap turned = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), m, true);
+        if (turned != bitmap) {
+            bitmap.recycle();
+        }
+        return turned;
     }
 
     /** Draws one PDF page on white, as large as fits on the screen. */

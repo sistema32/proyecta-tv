@@ -55,4 +55,10 @@
         <item name="android:textSize">16sp</item>
         <item name="android:textStyle">bold</item>
     </style>
+
+    <!-- Phone and tablet screens: same dark colors as the TV home screen -->
+    <style name="ProyectaPhoneTheme" parent="AppTheme">
+        <item name="android:windowBackground">@color/proyecta_background</item>
+        <item name="android:colorBackground">@color/proyecta_background</item>
+    </style>
 </resources>

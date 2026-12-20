@@ -18,7 +18,11 @@ fail() {
 adb logcat -c
 echo "Installing $APK"
 adb install -r -g "$APK"
-adb shell am start -W -n "$PKG/com.limelight.proyecta.ReceiverActivity"
+# The launcher entry decides the mode: on a TV it must open the TV screen
+adb shell am start -W -n "$PKG/com.limelight.proyecta.LauncherActivity"
+sleep 3
+adb shell dumpsys activity activities | grep -E "ResumedActivity" | tee "$OUT/resumed.txt"
+grep -q "ReceiverActivity" "$OUT/resumed.txt" || fail "On a TV the app did not open the TV screen"
 
 adb forward tcp:47900 tcp:47900
 for i in $(seq 1 30); do
@@ -103,6 +107,15 @@ curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info > /dev/null || fail "Co
 adb shell pidof "$PKG" > /dev/null || fail "The app closed after turning to portrait"
 # Artifacts cannot always be downloaded: the screenshot also goes to the log
 base64 -w 76 "$OUT/home-portrait.png" | sed 's/^/PORTRAIT_PNG:/'
+# The phone screen (normally opened on phones and tablets) must open and find this TV
+adb shell am start -W -n "$PKG/com.limelight.proyecta.SenderActivity"
+sleep 8
+adb exec-out screencap -p > "$OUT/sender-portrait.png"
+adb shell pidof "$PKG" > /dev/null || fail "The phone screen closed"
+base64 -w 76 "$OUT/sender-portrait.png" | sed 's/^/SENDER_PNG:/'
+adb shell input keyevent KEYCODE_BACK
+sleep 2
+adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q "ReceiverActivity" || fail "Back from the phone screen did not return to the TV screen"
 adb shell wm size reset
 sleep 4
 curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info > /dev/null || fail "Control server stopped after turning back to landscape"

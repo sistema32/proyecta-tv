@@ -22,7 +22,7 @@ public class BootReceiver extends BroadcastReceiver {
                 && !"android.intent.action.QUICKBOOT_POWERON".equals(action)) {
             return;
         }
-        if (!new ReceiverPrefs(context).isAutostart()) {
+        if (!new ReceiverPrefs(context).isAutostart() || DeviceMode.get(context) == DeviceMode.Mode.SENDER) {
             return;
         }
         if (!canStartFromBackground(context)) {

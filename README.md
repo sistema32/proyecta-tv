@@ -33,6 +33,18 @@ El receptor se basa en [Moonlight para Android](https://github.com/moonlight-str
 
 El detalle del protocolo está en [PROTOCOL.md](PROTOCOL.md).
 
+### En un celular o tablet Android
+
+La misma APK sirve en celulares y tablets, pero ahí se usa para **mostrar algo en una TV**, no para recibir:
+
+- Al abrirla elige el modo sola. En Android TV abre la pantalla de la TV; en celulares y tablets abre «Mostrar en una TV». En equipos dudosos, como cajas Android sin pantalla táctil, pregunta una vez. El modo se cambia después en Ajustes.
+- La TV se encuentra de tres formas: aparece sola en la lista de la red, escaneando su QR con la cámara o escribiendo el código de sala.
+- Se pueden mostrar fotos y videos de la galería, documentos PDF y una foto tomada en el momento: un cuaderno, una guía o un experimento.
+- También funciona con «Compartir → Mostrar en una TV» desde la galería, Drive o WhatsApp.
+- Las fotos se achican a 2560 px, se enderezan y se envían como JPEG. Así llegan rápido por el Wi-Fi del colegio, y las fotos HEIC también funcionan.
+- La presentación se controla desde el celular con Anterior, Siguiente, Pausa y Terminar. Los botones de volumen también pasan las diapositivas.
+- La primera vez, alguien acepta en la TV con el control remoto. Después, el celular usa la clave que le dio la TV y no se vuelve a preguntar. Es el mismo protocolo que usa el PC para mostrar archivos.
+
 ## Diferencias con Moonlight
 
 - La pantalla de inicio funciona como un lanzador de TV: arriba el nombre de la red Wi-Fi (o «Cable») y el nombre de la TV; un banner con el código QR, las instrucciones, la IP y el estado (o el PIN durante el emparejamiento); y fichas grandes para el control remoto: *Transmitir desde PC*, *Equipos conectados* (los computadores que usaron la TV, el más reciente primero, con su estado de emparejamiento y la fecha de la última conexión; al olvidar uno, la próxima vez vuelve a pedir el PIN), *Calidad de imagen*, *Cambiar nombre* y *Ajustes*. *Ajustes* es una pantalla propia ordenada por secciones (Imagen y sonido, Transmisión, Esta TV, Seguridad, Información); la interfaz original de Moonlight no es accesible desde la app.

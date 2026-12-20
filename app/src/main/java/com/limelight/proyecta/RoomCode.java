@@ -45,6 +45,50 @@ public final class RoomCode {
         return sb.toString();
     }
 
+    /** Removes spaces and dashes and uppercases: "k7 4f" and "K7-4F" are the same code. */
+    static String normalize(String text) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : text.trim().toUpperCase(java.util.Locale.ROOT).toCharArray()) {
+            if (c != '-' && c != ' ') {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Turns a code back into the TV's address, taking the first two parts from this device's
+     * own IPv4 address. Returns null when the code is mistyped (the check bits catch most
+     * mistakes) or this device has no address. Same as ToIp in RoomCode.cs.
+     */
+    public static String toIpv4(String code, String ownIp) {
+        if (code == null || ownIp == null) {
+            return null;
+        }
+        String t = normalize(code);
+        if (t.length() != 4) {
+            return null;
+        }
+        int value = 0;
+        for (int i = 0; i < 4; i++) {
+            int digit = ALPHABET.indexOf(t.charAt(i));
+            if (digit < 0) {
+                return null;
+            }
+            value = (value << 5) | digit;
+        }
+        int a = (value >> 12) & 255;
+        int b = (value >> 4) & 255;
+        if ((value & 15) != check(a, b)) {
+            return null;
+        }
+        String[] parts = ownIp.split("\\.");
+        if (parts.length != 4) {
+            return null;
+        }
+        return parts[0] + "." + parts[1] + "." + a + "." + b;
+    }
+
     static int check(int a, int b) {
         return (a * 31 + b * 17 + 11) & 15;
     }
