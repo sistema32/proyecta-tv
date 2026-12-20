@@ -135,7 +135,7 @@ Esfuerzo: ~2 semanas. 6.1 y 6.3 primero (bajo costo, mucho uso).
 | 7.1 | **Pantalla dividida**: dos computadores a la vez en la misma TV. Requiere dos transmisiones y dos decodificadores de video en la TV; hay que medir si las TVs del colegio lo soportan | Alto |
 | 7.2 | **Extender el escritorio**: la TV como segunda pantalla con una pantalla virtual en Windows (Sunshine puede capturarla) | Medio |
 | 7.3 | **Emisor para macOS y Linux** (Sunshine existe para ambos) | Medio |
-| 7.4 | **Duplicar un celular Android** con una app emisora propia (MediaProjection). Es un proyecto aparte; 6.1 cubre fotos y PDF mientras tanto | Alto |
+| 7.4 | **Duplicar un celular Android**: pasó a la fase 9 (9.6) | — |
 
 ---
 
@@ -150,6 +150,42 @@ Esfuerzo: ~2 semanas. 6.1 y 6.3 primero (bajo costo, mucho uso).
 
 ---
 
+## Fase 9 · Proyecta en el celular y la tablet: transmitir, no recibir
+
+Hoy la misma APK se instala en un celular y abre la pantalla de la TV: muestra un QR y espera a un computador, lo que no tiene sentido en un celular. En un celular o tablet Android, la app debe servir para **mostrar algo en una TV**: fotos, PDF, la cámara o la pantalla del celular.
+
+Decisiones:
+
+- **Una sola APK** para TV, celular y tablet: un solo archivo para publicar e instalar. Al abrir, la app elige su modo:
+  - En Android TV (modo TV o «leanback»), abre la pantalla de la TV, como hoy.
+  - En un celular o tablet, abre la pantalla para transmitir.
+  - En equipos dudosos, como las cajas Android baratas que no se declaran TV o un equipo sin pantalla táctil, pregunta una vez «¿Este equipo es la pantalla o el que transmite?». El modo se puede cambiar después en Ajustes.
+- **La TV no cambia de protocolo para lo que ya existe**: fotos, PDF y videos usan `/api/v1/show`, igual que el PC, con la misma aprobación en la TV y la misma clave guardada.
+- **Duplicar la pantalla del celular usa un flujo propio y simple**, no el de Moonlight. Un celular no puede hacer de Sunshine sin un esfuerzo enorme (RTSP, cifrado, corrección de errores). En cambio:
+  - El celular codifica la pantalla en H.264 con el hardware de Android (MediaCodec) y la envía por TCP.
+  - La TV la decodifica con MediaCodec en una pantalla nueva.
+  - Se documenta en `PROTOCOL.md`.
+
+| # | Tarea | Dónde | Cómo se comprueba |
+|---|---|---|---|
+| 9.1 | **Elegir el modo al abrir** (TV o celular, según lo anterior). En el celular, la app no anuncia ni abre el servidor de la TV y no aparece la pantalla del QR | Celular + TV | En un celular se abre «Transmitir a una TV»; en la TV, la pantalla de siempre |
+| 9.2 | **Encontrar la TV** de tres formas: la lista de TVs de la red (mDNS `_proyecta._tcp`), escribir el código de sala (ya existe en Java) o escanear el QR de la TV con la cámara. Las TVs usadas quedan primero, como en el PC | Celular | La TV aparece sola; si la red bloquea mDNS, el código de sala basta |
+| 9.3 | **Mostrar fotos, PDF y videos** elegidos desde la galería o Archivos, y desde **«Compartir → Proyecta»** en cualquier app (Galería, Drive, WhatsApp). Mientras se muestran: Anterior, Pausa, Siguiente y Terminar en el celular; los botones de volumen pasan las diapositivas | Celular | Desde Drive se comparte un PDF y se pasan las páginas desde el celular |
+| 9.4 | **Cámara de documentos (foto)**: un botón que toma una foto y la muestra al instante en la TV, para mostrar un cuaderno, una guía o un experimento. Usa el mismo envío de 9.3 | Celular | La foto del cuaderno aparece en la TV en menos de 3 s |
+| 9.5 | **Control remoto de la clase**: detener lo que muestra la TV, pasar diapositivas de una presentación y enviar flechas al PC cuando se transmite un PC (con 6.4) | Celular + TV | El profesor avanza el PowerPoint del PC desde el celular |
+| 9.6 | **Duplicar la pantalla del celular** (antes 7.4): captura con MediaProjection en un servicio en primer plano; H.264 de 720p o 1080p a 30 cuadros, con la calidad ajustada a la red; sonido desde Android 10 (algunas apps no lo permiten). En la TV, una pantalla nueva que decodifica el flujo. Se aplica la misma aprobación y la regla «Si otro computador quiere transmitir». Desde Android 14 el permiso de captura se pide en cada transmisión, y no se puede evitar | Celular + TV | Retraso menor a 250 ms en la red del colegio; funciona en al menos 3 celulares de marcas distintas |
+| 9.7 | **Cámara de documentos en vivo**: la cámara en video por el mismo flujo de 9.6, con enfoque y linterna | Celular + TV | Se ve en la TV cómo se escribe en el cuaderno |
+| 9.8 | **Pruebas**: pruebas unitarias del elegir modo y del flujo de video, y en CI un emulador de celular que envía fotos al emulador de TV | CI | CI prueba celular → TV en cada cambio |
+
+Esfuerzo: 9.1–9.5 alrededor de 2 semanas, porque reutilizan lo que ya existe. 9.6 y 9.7 son 3 a 4 semanas más, y lo difícil es probar en celulares reales.
+
+Riesgos:
+
+- Algunos fabricantes cortan los servicios en segundo plano, y eso puede detener la duplicación al bloquear la pantalla del celular.
+- Las redes de colegio con aislamiento entre clientes impiden que el celular vea la TV. Es el mismo problema de la fase 1, con la misma solución: el código de sala.
+
+---
+
 ## Orden sugerido
 
 1. Fase 0 completa → **prueba en sala** → ajustar según resultados.
@@ -158,4 +194,5 @@ Esfuerzo: ~2 semanas. 6.1 y 6.3 primero (bajo costo, mucho uso).
 4. Fase 3 cuando se decida instalar en más de una sala.
 5. Después de la prueba real: **5.1 y 5.5**, luego **6.1** (fotos desde el celular) y **6.3** (temporizador), que son baratas y se usan todos los días.
 6. **8.1** apenas exista la APK firmada: evita reinstalar a mano en cada TV.
-7. 6.2, 6.4 y 6.5; por último la fase 7, que necesita investigación y hardware de prueba.
+7. **9.1–9.4** (la app del celular muestra fotos, PDF y la cámara): reemplaza a 6.1 para quien tenga la app; 6.1 sigue sirviendo a estudiantes sin la app.
+8. 6.2, 6.4, 6.5 y 9.5; luego **9.6 y 9.7** (duplicar el celular y la cámara en vivo), y por último el resto de la fase 7, que necesita investigación y hardware de prueba.
