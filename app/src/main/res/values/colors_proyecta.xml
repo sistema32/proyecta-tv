@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="proyecta_background">#FF0E1217</color>
+    <color name="proyecta_accent">#FF3D8BFD</color>
+    <color name="proyecta_surface">#FF1C242E</color>
 </resources>

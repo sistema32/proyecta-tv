@@ -18,6 +18,8 @@ fail() {
 adb logcat -c
 echo "Installing $APK"
 adb install -r -g "$APK"
+# In Spanish, the language of the schools using it (set before it opens: changing it later restarts the screen)
+adb shell cmd locale set-app-locales "$PKG" --locales es-CL || true
 # The launcher entry decides the mode: on a TV it must open the TV screen
 adb shell am start -W -n "$PKG/com.limelight.proyecta.LauncherActivity"
 sleep 3
@@ -114,6 +116,16 @@ sleep 8
 adb exec-out screencap -p > "$OUT/sender-portrait.png"
 adb shell pidof "$PKG" > /dev/null || fail "The phone screen closed"
 base64 -w 76 "$OUT/sender-portrait.png" | sed 's/^/SENDER_PNG:/'
+# The other phone screens, with made-up data (debug builds only)
+for screen in tv sending control; do
+  adb shell am start -n "$PKG/com.limelight.proyecta.SenderActivity" -a android.intent.action.SEND -t image/png --es demo "$screen"
+  sleep 3
+  adb exec-out screencap -p > "$OUT/sender-$screen.png"
+  adb shell pidof "$PKG" > /dev/null || fail "The phone screen closed on $screen"
+  base64 -w 76 "$OUT/sender-$screen.png" | sed "s/^/SENDER_${screen}_PNG:/"
+done
+adb shell am start -n "$PKG/com.limelight.proyecta.SenderActivity" -a android.intent.action.SEND -t image/png --es demo home
+sleep 2
 adb shell input keyevent KEYCODE_BACK
 sleep 2
 adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q "ReceiverActivity" || fail "Back from the phone screen did not return to the TV screen"

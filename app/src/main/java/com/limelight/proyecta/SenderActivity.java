@@ -81,6 +81,8 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
     private TextView detailText;
     private ProgressBar progress;
     private TextView counterText;
+    private TextView ofText;
+    private View searchSpinner;
     private TextView pauseButton;
     private boolean paused;
 
@@ -116,6 +118,39 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
 
         takeShared(getIntent());
         showHome();
+        demo(getIntent());
+    }
+
+    /**
+     * Debug builds only: opens a screen with made-up data, so CI can take screenshots of every
+     * screen without a second device (adb shell am start ... --es demo tv|sending|control).
+     */
+    private void demo(Intent intent) {
+        String which = intent != null ? intent.getStringExtra("demo") : null;
+        if (!BuildConfig.DEBUG || which == null) {
+            return;
+        }
+        SenderTvs.Tv tv = tvs.seen("demo", "Sala 3", "192.168.1.50", ControlServer.DEFAULT_PORT, "idle", false);
+        selected = tv;
+        switch (which) {
+            case "tv":
+                showTv();
+                break;
+            case "sending":
+                buildSendingScreen();
+                statusText.setText(getString(R.string.sender_uploading, 2, 5));
+                detailText.setText("guia-fracciones.pdf");
+                progress.setIndeterminate(false);
+                progress.setProgress(430);
+                break;
+            case "control":
+                showControl();
+                counterText.setText("3");
+                ofText.setText(getString(R.string.sender_of, 12));
+                break;
+            default:
+                break;
+        }
     }
 
     /** At most 560dp wide, so a tablet shows a column instead of stretched cards. */
@@ -129,6 +164,11 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (BuildConfig.DEBUG && intent.getStringExtra("demo") != null) {
+            showHome();
+            demo(intent);
+            return;
+        }
         if (takeShared(intent) && (screen == Screen.HOME || screen == Screen.TV)) {
             if (screen == Screen.TV && selected != null) {
                 sendPending();
@@ -196,9 +236,48 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
         selected = null;
         main.removeCallbacks(poll);
         column.removeAllViews();
+        column.addView(topBar(null), SenderUi.matchWidth(ui.dp(18)));
 
+        String sub = pending != null
+                ? getResources().getQuantityString(R.plurals.sender_home_pending, pending.size(), pending.size())
+                : getString(R.string.sender_hero_subtitle);
+        column.addView(ui.hero(getString(R.string.sender_home_title), sub, R.drawable.proyecta_ic_cast),
+                SenderUi.matchWidth(0));
+
+        searchSpinner = ui.spinner(SenderUi.SECONDARY, 16);
+        column.addView(ui.section(getString(R.string.sender_section_nearby), searchSpinner));
+        final View spinner = searchSpinner;
+        main.postDelayed(() -> spinner.setVisibility(View.INVISIBLE), 12000);
+        tvList = new LinearLayout(this);
+        tvList.setOrientation(LinearLayout.VERTICAL);
+        column.addView(tvList, SenderUi.matchWidth(0));
+        renderTvs();
+
+        column.addView(ui.section(getString(R.string.sender_section_other)));
+        column.addView(ui.pair(
+                ui.tile(getString(R.string.sender_scan_short), getString(R.string.sender_scan_short_detail),
+                        R.drawable.proyecta_ic_qr, SenderUi.PURPLE, v -> scanQr()),
+                ui.tile(getString(R.string.sender_code_short), getString(R.string.sender_code_short_detail),
+                        R.drawable.proyecta_ic_keyboard, SenderUi.BLUE, v -> typeCode())),
+                SenderUi.matchWidth(ui.dp(16)));
+        column.addView(ui.note(getString(R.string.sender_share_tip), R.drawable.proyecta_ic_photos),
+                SenderUi.matchWidth(0));
+
+        scroll.scrollTo(0, 0);
+        lookForTvs();
+    }
+
+    /** Logo and name with the settings button, or a back button on the inner screens. */
+    private View topBar(View.OnClickListener back) {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
+        if (back != null) {
+            bar.addView(ui.iconButton(R.drawable.proyecta_ic_back, getString(R.string.sender_back_tvs), back));
+            TextView label = ui.strong(getString(R.string.sender_back_tvs), 16, SenderUi.SECONDARY);
+            label.setPadding(ui.dp(12), 0, 0, 0);
+            bar.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            return bar;
+        }
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.proyecta_ic_cast);
         logo.setBackgroundResource(R.drawable.proyecta_logo_bg);
@@ -209,40 +288,9 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
         LinearLayout.LayoutParams appLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         appLp.leftMargin = ui.dp(12);
         bar.addView(app, appLp);
-        ImageView gear = new ImageView(this);
-        gear.setImageResource(R.drawable.ic_settings);
-        gear.setContentDescription(getString(R.string.receiver_settings));
-        gear.setBackgroundResource(R.drawable.proyecta_tile);
-        gear.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10));
-        gear.setFocusable(true);
-        gear.setClickable(true);
-        gear.setOnClickListener(v -> openSettings());
-        settingsButton = gear;
-        bar.addView(gear, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
-        column.addView(bar, SenderUi.matchWidth(ui.dp(24)));
-
-        column.addView(ui.title(getString(R.string.sender_home_title)));
-        String sub = pending != null
-                ? getResources().getQuantityString(R.plurals.sender_home_pending, pending.size(), pending.size())
-                : getString(R.string.sender_home_subtitle);
-        TextView subView = ui.text(sub, 15, pending != null ? SenderUi.VALUE : SenderUi.SECONDARY);
-        subView.setPadding(0, ui.dp(4), 0, 0);
-        column.addView(subView);
-
-        column.addView(ui.section(getString(R.string.sender_section_tvs)));
-        tvList = new LinearLayout(this);
-        tvList.setOrientation(LinearLayout.VERTICAL);
-        column.addView(tvList, SenderUi.matchWidth(0));
-        renderTvs();
-
-        column.addView(ui.section(getString(R.string.sender_section_other)));
-        column.addView(ui.actionCard(getString(R.string.sender_scan_qr), getString(R.string.sender_scan_qr_detail),
-                R.drawable.proyecta_ic_qr, SenderUi.PURPLE, v -> scanQr()), SenderUi.matchWidth(ui.dp(10)));
-        column.addView(ui.actionCard(getString(R.string.sender_type_code), getString(R.string.sender_type_code_detail),
-                R.drawable.proyecta_ic_keyboard, SenderUi.PURPLE, v -> typeCode()), SenderUi.matchWidth(0));
-
-        scroll.scrollTo(0, 0);
-        lookForTvs();
+        settingsButton = ui.iconButton(R.drawable.ic_settings, getString(R.string.receiver_settings), v -> openSettings());
+        bar.addView(settingsButton);
+        return bar;
     }
 
     private void lookForTvs() {
@@ -261,32 +309,77 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
         tvList.removeAllViews();
         List<SenderTvs.Tv> list = tvs.ordered();
         if (list.isEmpty()) {
-            TextView searching = ui.text(getString(R.string.sender_searching), 15, SenderUi.SECONDARY);
-            searching.setPadding(ui.dp(4), 0, 0, 0);
-            tvList.addView(searching);
+            LinearLayout card = new LinearLayout(this);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setBackground(ui.rounded(SenderUi.SURFACE, 20));
+            card.setPadding(ui.dp(18), ui.dp(18), ui.dp(18), ui.dp(18));
+            card.addView(ui.spinner(SenderUi.BLUE, 28));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.addView(ui.strong(getString(R.string.sender_searching), 16, SenderUi.WHITE));
+            TextView hint = ui.text(getString(R.string.sender_searching_hint), 14, SenderUi.SECONDARY);
+            hint.setPadding(0, ui.dp(2), 0, 0);
+            texts.addView(hint);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.leftMargin = ui.dp(16);
+            card.addView(texts, lp);
+            tvList.addView(card, SenderUi.matchWidth(0));
             return;
         }
+        SenderTvs.Tv recent = null;
+        for (SenderTvs.Tv tv : list) {
+            if (tv.lastUsed > 0 && (recent == null || tv.lastUsed > recent.lastUsed)) {
+                recent = tv;
+            }
+        }
         for (final SenderTvs.Tv tv : list) {
-            String name = tv.name.isEmpty() ? tv.address : tv.name;
-            View card = ui.actionCard(name, tvDetail(tv), R.drawable.proyecta_ic_tv,
-                    tv.online ? SenderUi.GREEN : 0xFF3A4652, v -> selectTv(tv));
+            LinearLayout card = new LinearLayout(this);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setMinimumHeight(ui.dp(80));
+            card.setPadding(ui.dp(14), ui.dp(14), ui.dp(16), ui.dp(14));
+            ui.makeTouchable(card, SenderUi.SURFACE, 20, 0, v -> selectTv(tv));
             card.setOnLongClickListener(v -> {
                 confirmForget(tv);
                 return true;
             });
+            card.addView(ui.iconBox(R.drawable.proyecta_ic_tv, tv.online ? SenderUi.GREEN : SenderUi.GRAY, 48));
+
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.addView(ui.strong(tv.name.isEmpty() ? tv.address : tv.name, 17, SenderUi.WHITE));
+            LinearLayout line = new LinearLayout(this);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.setPadding(0, ui.dp(4), 0, 0);
+            line.addView(tvStatus(tv));
+            if (tv.online) {
+                line.addView(ui.text("  ·  " + tv.address, 13, SenderUi.SECONDARY));
+            }
+            texts.addView(line);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.leftMargin = ui.dp(14);
+            card.addView(texts, lp);
+            if (tv == recent) {
+                card.addView(ui.pill(getString(R.string.sender_last_used), SenderUi.BLUE));
+            }
+            card.addView(ui.chevron());
             tvList.addView(card, SenderUi.matchWidth(ui.dp(10)));
         }
     }
 
-    private String tvDetail(SenderTvs.Tv tv) {
+    private View tvStatus(SenderTvs.Tv tv) {
         if (!tv.online) {
-            return getString(R.string.sender_tv_offline);
+            return ui.status(getString(R.string.sender_tv_offline), SenderUi.GRAY);
         }
-        int state = "streaming".equals(tv.state) ? R.string.sender_tv_streaming
-                : tv.showing ? R.string.sender_tv_showing
-                : R.string.sender_tv_free;
-        return getString(state) + " · " + tv.address;
+        if ("streaming".equals(tv.state)) {
+            return ui.status(getString(R.string.sender_tv_streaming), SenderUi.ORANGE);
+        }
+        if (tv.showing) {
+            return ui.status(getString(R.string.sender_tv_showing), SenderUi.ORANGE);
+        }
+        return ui.status(getString(R.string.sender_tv_free), SenderUi.GREEN);
     }
+
+
 
     private void confirmForget(final SenderTvs.Tv tv) {
         new AlertDialog.Builder(this)
@@ -393,45 +486,41 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
         screen = Screen.TV;
         main.removeCallbacks(poll);
         column.removeAllViews();
-        column.addView(backRow(getString(R.string.sender_back_tvs), v -> showHome()), SenderUi.matchWidth(ui.dp(16)));
-        column.addView(ui.title(selected.name.isEmpty() ? selected.address : selected.name));
-        TextView detail = ui.text(tvDetail(selected), 15, SenderUi.SECONDARY);
-        detail.setPadding(0, ui.dp(4), 0, 0);
-        column.addView(detail);
+        column.addView(topBar(v -> showHome()), SenderUi.matchWidth(ui.dp(20)));
 
-        column.addView(ui.section(getString(R.string.sender_section_show)));
-        column.addView(ui.actionCard(getString(R.string.sender_media), getString(R.string.sender_media_detail),
-                R.drawable.proyecta_ic_photos, SenderUi.BLUE, v -> pickMedia()), SenderUi.matchWidth(ui.dp(10)));
-        column.addView(ui.actionCard(getString(R.string.sender_pdf), getString(R.string.sender_pdf_detail),
-                R.drawable.proyecta_ic_pdf, SenderUi.ORANGE, v -> pickPdf()), SenderUi.matchWidth(ui.dp(10)));
-        column.addView(ui.actionCard(getString(R.string.sender_photo), getString(R.string.sender_photo_detail),
-                R.drawable.proyecta_ic_camera, SenderUi.GREEN, v -> takePhoto()), SenderUi.matchWidth(ui.dp(16)));
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(ui.iconBox(R.drawable.proyecta_ic_tv, selected.online ? SenderUi.GREEN : SenderUi.GRAY, 60));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView name = ui.title(selected.name.isEmpty() ? selected.address : selected.name);
+        name.setTextSize(24);
+        texts.addView(name);
+        View status = tvStatus(selected);
+        status.setPadding(0, ui.dp(4), 0, 0);
+        texts.addView(status);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.leftMargin = ui.dp(16);
+        head.addView(texts, lp);
+        column.addView(head, SenderUi.matchWidth(0));
 
-        TextView hint = ui.text(getString(R.string.sender_first_time_hint), 14, SenderUi.SECONDARY);
-        hint.setPadding(ui.dp(4), 0, ui.dp(4), 0);
-        column.addView(hint);
+        column.addView(ui.section(getString(R.string.sender_section_what)));
+        View media = ui.actionCard(getString(R.string.sender_media), getString(R.string.sender_media_detail),
+                R.drawable.proyecta_ic_photos, SenderUi.BLUE, v -> pickMedia());
+        media.setMinimumHeight(ui.dp(92));
+        column.addView(media, SenderUi.matchWidth(ui.dp(12)));
+        column.addView(ui.pair(
+                ui.tile(getString(R.string.sender_pdf), getString(R.string.sender_pdf_detail),
+                        R.drawable.proyecta_ic_pdf, SenderUi.ORANGE, v -> pickPdf()),
+                ui.tile(getString(R.string.sender_photo), getString(R.string.sender_photo_detail_short),
+                        R.drawable.proyecta_ic_camera, SenderUi.GREEN, v -> takePhoto())),
+                SenderUi.matchWidth(ui.dp(16)));
+        column.addView(ui.note(getString(R.string.sender_first_time_hint), R.drawable.proyecta_ic_tv),
+                SenderUi.matchWidth(0));
         scroll.scrollTo(0, 0);
     }
 
-    private View backRow(String label, View.OnClickListener click) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setFocusable(true);
-        row.setClickable(true);
-        row.setBackgroundResource(R.drawable.proyecta_tile);
-        row.setPadding(ui.dp(10), ui.dp(8), ui.dp(16), ui.dp(8));
-        row.setOnClickListener(click);
-        ImageView arrow = new ImageView(this);
-        arrow.setImageResource(R.drawable.proyecta_ic_back);
-        row.addView(arrow, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
-        TextView t = ui.text(label, 15, SenderUi.WHITE);
-        t.setPadding(ui.dp(8), 0, 0, 0);
-        row.addView(t);
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        return wrap;
-    }
+
 
     private void pickMedia() {
         Intent intent;
@@ -544,26 +633,53 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
     // ---- Sending ----
 
     private void startSend(final List<Uri> uris) {
-        screen = Screen.SENDING;
         cancelled = false;
+        buildSendingScreen();
+        final SenderTvs.Tv tv = selected;
+        work.execute(() -> send(tv, uris));
+    }
+
+    private void buildSendingScreen() {
+        screen = Screen.SENDING;
         finder.stop();
         column.removeAllViews();
-        column.addView(ui.title(getString(R.string.sender_sending_to, selected.name.isEmpty() ? selected.address : selected.name)));
-        statusText = ui.text(getString(R.string.sender_preparing), 18, SenderUi.WHITE);
-        statusText.setPadding(0, ui.dp(24), 0, ui.dp(4));
-        column.addView(statusText);
-        detailText = ui.text("", 15, SenderUi.SECONDARY);
-        column.addView(detailText);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setBackground(ui.rounded(SenderUi.SURFACE, 24));
+        card.setPadding(ui.dp(24), ui.dp(28), ui.dp(24), ui.dp(28));
+        card.addView(ui.iconBox(R.drawable.proyecta_ic_cast, SenderUi.BLUE, 68));
+        TextView title = ui.text(getString(R.string.sender_sending_to,
+                selected.name.isEmpty() ? selected.address : selected.name), 22, SenderUi.WHITE);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, ui.dp(18), 0, 0);
+        card.addView(title);
+        statusText = ui.strong(getString(R.string.sender_preparing), 17, SenderUi.VALUE);
+        statusText.setGravity(Gravity.CENTER);
+        statusText.setPadding(0, ui.dp(10), 0, 0);
+        card.addView(statusText);
+        detailText = ui.text("", 14, SenderUi.SECONDARY);
+        detailText.setGravity(Gravity.CENTER);
+        detailText.setPadding(0, ui.dp(6), 0, 0);
+        card.addView(detailText);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setIndeterminate(true);
         progress.setMax(1000);
-        LinearLayout.LayoutParams lp = SenderUi.matchWidth(ui.dp(24));
-        lp.topMargin = ui.dp(16);
-        column.addView(progress, lp);
-        column.addView(ui.button(getString(android.R.string.cancel), 0xFF26313C, v -> cancelSend()), SenderUi.matchWidth(0));
+        android.content.res.ColorStateList blue = android.content.res.ColorStateList.valueOf(SenderUi.BLUE);
+        progress.setProgressTintList(blue);
+        progress.setIndeterminateTintList(blue);
+        progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(SenderUi.SURFACE_2));
+        LinearLayout.LayoutParams lp = SenderUi.matchWidth(0);
+        lp.topMargin = ui.dp(22);
+        card.addView(progress, lp);
 
-        final SenderTvs.Tv tv = selected;
-        work.execute(() -> send(tv, uris));
+        LinearLayout.LayoutParams top = SenderUi.matchWidth(ui.dp(16));
+        top.topMargin = ui.dp(32);
+        column.addView(card, top);
+        column.addView(ui.button(getString(android.R.string.cancel), SenderUi.SECONDARY, false, v -> cancelSend()),
+                SenderUi.matchWidth(0));
     }
 
     private void cancelSend() {
@@ -689,36 +805,66 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
         screen = Screen.CONTROL;
         paused = false;
         column.removeAllViews();
-        TextView label = ui.text(getString(R.string.sender_showing_on,
-                selected.name.isEmpty() ? selected.address : selected.name), 16, SenderUi.SECONDARY);
-        column.addView(label);
-        counterText = ui.text("1", 56, SenderUi.WHITE);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), 0);
+        head.addView(ui.status(getString(R.string.sender_live), SenderUi.GREEN));
+        TextView where = ui.strong("  " + (selected.name.isEmpty() ? selected.address : selected.name), 15,
+                SenderUi.WHITE);
+        head.addView(where);
+        column.addView(head, SenderUi.matchWidth(ui.dp(16)));
+
+        LinearLayout counter = new LinearLayout(this);
+        counter.setOrientation(LinearLayout.VERTICAL);
+        counter.setGravity(Gravity.CENTER_HORIZONTAL);
+        counter.setBackground(ui.rounded(SenderUi.SURFACE, 24));
+        counter.setPadding(ui.dp(20), ui.dp(22), ui.dp(20), ui.dp(24));
+        TextView label = ui.text(getString(R.string.sender_slide).toUpperCase(java.util.Locale.getDefault()),
+                12, SenderUi.SECONDARY);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setLetterSpacing(0.1f);
+        counter.addView(label);
+        counterText = ui.text("1", 76, SenderUi.WHITE);
         counterText.setTypeface(Typeface.DEFAULT_BOLD);
-        counterText.setGravity(Gravity.CENTER);
-        counterText.setPadding(0, ui.dp(24), 0, ui.dp(24));
-        column.addView(counterText, SenderUi.matchWidth(0));
+        counterText.setIncludeFontPadding(false);
+        counterText.setPadding(0, ui.dp(8), 0, 0);
+        counter.addView(counterText);
+        ofText = ui.text("", 17, SenderUi.SECONDARY);
+        counter.addView(ofText);
+        column.addView(counter, SenderUi.matchWidth(ui.dp(14)));
 
-        LinearLayout row = new LinearLayout(this);
-        TextView prev = ui.button(getString(R.string.sender_prev), 0xFF26313C, v -> control("prev"));
-        TextView next = ui.button(getString(R.string.sender_next), SenderUi.BLUE, v -> control("next"));
-        prev.setMinHeight(ui.dp(96));
-        next.setMinHeight(ui.dp(96));
-        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        half.rightMargin = ui.dp(10);
-        row.addView(prev, half);
-        row.addView(next, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        column.addView(row, SenderUi.matchWidth(ui.dp(10)));
+        View prev = navButton("←", getString(R.string.sender_prev), SenderUi.SURFACE_2, v -> control("prev"));
+        View next = navButton("→", getString(R.string.sender_next), SenderUi.BLUE, v -> control("next"));
+        column.addView(ui.pair(prev, next), SenderUi.matchWidth(ui.dp(12)));
 
-        pauseButton = ui.button(getString(R.string.sender_pause), 0xFF26313C, v -> control("pause"));
-        column.addView(pauseButton, SenderUi.matchWidth(ui.dp(10)));
-        column.addView(ui.button(getString(R.string.sender_stop), SenderUi.RED, v -> control("stop")),
-                SenderUi.matchWidth(ui.dp(20)));
+        pauseButton = ui.button(getString(R.string.sender_pause), SenderUi.VALUE, false, v -> control("pause"));
+        TextView stop = ui.button(getString(R.string.sender_stop), SenderUi.RED, false, v -> control("stop"));
+        column.addView(ui.pair(pauseButton, stop), SenderUi.matchWidth(ui.dp(20)));
+
         TextView hint = ui.text(getString(R.string.sender_volume_hint), 14, SenderUi.SECONDARY);
         hint.setGravity(Gravity.CENTER);
         column.addView(hint, SenderUi.matchWidth(0));
         next.requestFocus();
         main.removeCallbacks(poll);
         main.post(poll);
+    }
+
+    /** Big Previous / Next button: an arrow over its label. */
+    private View navButton(String arrow, String label, int color, View.OnClickListener click) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER);
+        b.setMinimumHeight(ui.dp(128));
+        ui.makeTouchable(b, color, 24, 0, click);
+        TextView a = ui.text(arrow, 36, SenderUi.WHITE);
+        a.setIncludeFontPadding(false);
+        b.addView(a);
+        TextView t = ui.strong(label, 16, SenderUi.WHITE);
+        t.setPadding(0, ui.dp(6), 0, 0);
+        b.addView(t);
+        b.setContentDescription(label);
+        return b;
     }
 
     private void control(final String action) {
@@ -761,8 +907,8 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
                         presentationEnded();
                         return;
                     }
-                    counterText.setText(getString(R.string.sender_counter,
-                            show.optInt("index", 0) + 1, show.optInt("count", 1)));
+                    counterText.setText(String.valueOf(show.optInt("index", 0) + 1));
+                    ofText.setText(getString(R.string.sender_of, show.optInt("count", 1)));
                     paused = show.optBoolean("paused", false);
                     pauseButton.setText(paused ? R.string.sender_resume : R.string.sender_pause);
                 }

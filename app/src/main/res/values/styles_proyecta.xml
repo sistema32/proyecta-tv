@@ -56,9 +56,20 @@
         <item name="android:textStyle">bold</item>
     </style>
 
-    <!-- Phone and tablet screens: same dark colors as the TV home screen -->
-    <style name="ProyectaPhoneTheme" parent="AppTheme">
+    <!-- Phone and tablet screens: same dark colors as the TV home screen, Material dialogs and controls -->
+    <style name="ProyectaPhoneTheme" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/proyecta_background</item>
         <item name="android:colorBackground">@color/proyecta_background</item>
+        <item name="android:colorPrimary">@color/proyecta_background</item>
+        <item name="android:colorPrimaryDark">@color/proyecta_background</item>
+        <item name="android:colorAccent">@color/proyecta_accent</item>
+        <item name="android:statusBarColor">@color/proyecta_background</item>
+        <item name="android:navigationBarColor">@color/proyecta_background</item>
+        <item name="android:alertDialogTheme">@style/ProyectaDialog</item>
+    </style>
+
+    <style name="ProyectaDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/proyecta_accent</item>
+        <item name="android:colorBackground">@color/proyecta_surface</item>
     </style>
 </resources>
