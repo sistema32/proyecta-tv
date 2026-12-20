@@ -238,11 +238,12 @@ public class ControlServer {
             } else {
                 response = Response.of(404, "error", "Not found");
             }
-            writeResponse(out, response);
+            // Logged before answering, so the entry is there as soon as the sender has the reply.
             // The status page polls constantly; leave it out of the log
             if (!path.equals("/api/v1/status")) {
                 DiagnosticsLog.request(sender.getHostAddress(), method, path, response.status);
             }
+            writeResponse(out, response);
         } catch (IOException e) {
             LimeLog.warning("Control client error: " + e.getMessage());
         } finally {
