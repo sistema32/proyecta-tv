@@ -15,6 +15,7 @@ public sealed class ConfigureTvWindow : DarkDialog
 {
     private static readonly string[] QualityLabels = { "Texto nítido", "Video fluido", "Red lenta" };
     private static readonly string[] AudioLabels = { "En la TV", "En el computador" };
+    private static readonly string[] ImageLabels = { "Ajustar (mantiene la forma)", "Llenar la pantalla" };
     private static readonly string[] TakeoverLabels = { "No permitir", "Preguntar en la TV", "Permitir siempre" };
     private static readonly string[] YesNo = { "Sí", "No" };
 
@@ -22,6 +23,7 @@ public sealed class ConfigureTvWindow : DarkDialog
     private readonly TextBox _name;
     private readonly ComboBox _quality = Choice(QualityLabels);
     private readonly ComboBox _audio = Choice(AudioLabels);
+    private readonly ComboBox _image = Choice(ImageLabels);
     private readonly ComboBox _takeover = Choice(TakeoverLabels);
     private readonly ComboBox _autostart = Choice(YesNo);
     private readonly ComboBox _screensaver = Choice(YesNo);
@@ -59,6 +61,8 @@ public sealed class ConfigureTvWindow : DarkDialog
         left.Children.Add(_quality);
         left.Children.Add(Label("Sonido"));
         left.Children.Add(_audio);
+        left.Children.Add(Label("Imagen"));
+        left.Children.Add(_image);
         left.Children.Add(Label("Otro computador quiere transmitir"));
         left.Children.Add(_takeover);
 
@@ -91,6 +95,7 @@ public sealed class ConfigureTvWindow : DarkDialog
             Name = string.IsNullOrWhiteSpace(_name.Text) ? null : _name.Text.Trim(),
             Quality = Pick(_quality, TvConfig.Qualities),
             Audio = Pick(_audio, TvConfig.Audios),
+            Image = Pick(_image, TvConfig.Images),
             Takeover = Pick(_takeover, TvConfig.Takeovers),
             Autostart = PickBool(_autostart),
             Screensaver = PickBool(_screensaver),
@@ -106,6 +111,7 @@ public sealed class ConfigureTvWindow : DarkDialog
         _name.Text = c.Name ?? "";
         Set(_quality, TvConfig.Qualities, c.Quality);
         Set(_audio, TvConfig.Audios, c.Audio);
+        Set(_image, TvConfig.Images, c.Image);
         Set(_takeover, TvConfig.Takeovers, c.Takeover);
         _autostart.SelectedIndex = c.Autostart switch { true => 1, false => 2, _ => 0 };
         _screensaver.SelectedIndex = c.Screensaver switch { true => 1, false => 2, _ => 0 };

@@ -17,6 +17,8 @@ public sealed class TvConfig
     public string? Quality { get; set; }
     /// <summary>tv or pc</summary>
     public string? Audio { get; set; }
+    /// <summary>fit (keeps its shape) or fill (fills the TV)</summary>
+    public string? Image { get; set; }
     /// <summary>never, ask or always</summary>
     public string? Takeover { get; set; }
     public bool? Autostart { get; set; }
@@ -26,6 +28,7 @@ public sealed class TvConfig
 
     public static readonly string[] Qualities = { "sharp", "smooth", "slow_network" };
     public static readonly string[] Audios = { "tv", "pc" };
+    public static readonly string[] Images = { "fit", "fill" };
     public static readonly string[] Takeovers = { "never", "ask", "always" };
 
     public JsonObject ToJson()
@@ -34,6 +37,7 @@ public sealed class TvConfig
         if (!string.IsNullOrWhiteSpace(Name)) o["name"] = Name.Trim();
         if (Quality != null) o["quality"] = Quality;
         if (Audio != null) o["audio"] = Audio;
+        if (Image != null) o["image"] = Image;
         if (Takeover != null) o["takeover"] = Takeover;
         if (Autostart != null) o["autostart"] = Autostart.Value;
         if (Screensaver != null) o["screensaver"] = Screensaver.Value;
@@ -50,6 +54,7 @@ public sealed class TvConfig
             Name = Str("name"),
             Quality = Str("quality"),
             Audio = Str("audio"),
+            Image = Str("image"),
             Takeover = Str("takeover"),
             Autostart = Bool("autostart"),
             Screensaver = Bool("screensaver"),
@@ -63,6 +68,7 @@ public sealed class TvConfig
     {
         if (Quality != null && !Qualities.Contains(Quality)) throw new FormatException("quality debe ser sharp, smooth o slow_network.");
         if (Audio != null && !Audios.Contains(Audio)) throw new FormatException("audio debe ser tv o pc.");
+        if (Image != null && !Images.Contains(Image)) throw new FormatException("image debe ser fit o fill.");
         if (Takeover != null && !Takeovers.Contains(Takeover)) throw new FormatException("takeover debe ser never, ask o always.");
         if (NewAdminPin is { Length: > 0 } pin && !(pin.Length is >= 4 and <= 8 && pin.All(char.IsAsciiDigit)))
             throw new FormatException("newAdminPin debe tener de 4 a 8 números.");

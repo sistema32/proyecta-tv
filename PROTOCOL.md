@@ -86,7 +86,7 @@ Cambia los ajustes de la TV, para configurar muchas salas desde un computador. T
  "adminPin": "1357", "sender": "PC de TI"}
 ```
 
-- `quality`: `sharp`, `smooth` o `slow_network`. `audio`: `tv` o `pc`. `takeover`: `never`, `ask` o `always`.
+- `quality`: `sharp`, `smooth` o `slow_network`. `audio`: `tv` o `pc`. `image`: `fit` (mantiene la forma, con bordes si hace falta) o `fill` (llena la pantalla). `takeover`: `never`, `ask` o `always`.
 - `newAdminPin`: 4 a 8 números; `""` quita el PIN.
 - Si la TV **tiene** PIN de administrador, `adminPin` debe coincidir (`403` si no; tras 5 intentos fallidos responde `429` durante 5 minutos).
 - Si la TV **no tiene** PIN, alguien debe aceptar el cambio en la TV (pantalla de inicio abierta; la respuesta tarda hasta 60 s). Responde `403` si lo rechazan y `409` si la TV no está en la pantalla de inicio.

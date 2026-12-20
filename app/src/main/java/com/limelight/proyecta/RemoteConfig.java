@@ -12,7 +12,7 @@ import java.util.Locale;
  * Settings sent by a computer to POST /api/v1/config. Every field is
  * optional; only the ones present are changed.
  *
- * {"name": "Sala 3", "quality": "sharp|smooth|slow_network", "audio": "tv|pc",
+ * {"name": "Sala 3", "quality": "sharp|smooth|slow_network", "audio": "tv|pc", "image": "fit|fill",
  *  "takeover": "never|ask|always", "autostart": true, "screensaver": true,
  *  "newAdminPin": "1234" (or "" to remove it), "adminPin": "current PIN"}
  */
@@ -20,6 +20,7 @@ final class RemoteConfig {
     String name;
     ReceiverPrefs.Quality quality;
     Boolean audioOnTv;
+    Boolean fillScreen;
     ReceiverPrefs.TakeoverPolicy takeover;
     Boolean autostart;
     Boolean screensaver;
@@ -41,6 +42,13 @@ final class RemoteConfig {
             } catch (IllegalArgumentException e) {
                 throw new IllegalArgumentException("quality must be sharp, smooth or slow_network");
             }
+        }
+        if (o.has("image")) {
+            String image = o.optString("image");
+            if (!image.equals("fit") && !image.equals("fill")) {
+                throw new IllegalArgumentException("image must be fit or fill");
+            }
+            c.fillScreen = image.equals("fill");
         }
         if (o.has("audio")) {
             String audio = o.optString("audio");
@@ -83,7 +91,7 @@ final class RemoteConfig {
     }
 
     boolean isEmpty() {
-        return name == null && quality == null && audioOnTv == null && takeover == null
+        return name == null && quality == null && audioOnTv == null && fillScreen == null && takeover == null
                 && autostart == null && screensaver == null && newAdminPin == null;
     }
 
@@ -102,6 +110,10 @@ final class RemoteConfig {
         if (audioOnTv != null) {
             sb.append(ctx.getString(R.string.settings_audio,
                     ctx.getString(audioOnTv ? R.string.audio_tv : R.string.audio_pc))).append('\n');
+        }
+        if (fillScreen != null) {
+            sb.append(ctx.getString(R.string.settings_image,
+                    ctx.getString(fillScreen ? R.string.image_fill : R.string.image_fit))).append('\n');
         }
         if (takeover != null) {
             int label = takeover == ReceiverPrefs.TakeoverPolicy.NEVER ? R.string.takeover_never

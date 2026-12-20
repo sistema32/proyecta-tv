@@ -99,7 +99,7 @@
                         <Button x:Name="BtnCast" Style="{StaticResource PillButton}" Click="Cast_Click" IsEnabled="False">
                             <StackPanel Orientation="Horizontal">
                                 <Path Data="{StaticResource CastIcon}" Fill="White" Width="18" Height="18" Stretch="Uniform" />
-                                <TextBlock Text="Transmitir" Margin="10,0,0,0" />
+                                <TextBlock x:Name="TxtCastButton" Text="Transmitir" Margin="10,0,0,0" />
                             </StackPanel>
                         </Button>
                         <Button x:Name="BtnStop" Style="{StaticResource PillButton}" Click="Stop_Click"

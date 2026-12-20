@@ -9,7 +9,7 @@ public class TvConfigTests
     {
         var c = new TvConfig
         {
-            Name = " Sala 3 ", Quality = "smooth", Audio = "pc", Takeover = "ask",
+            Name = " Sala 3 ", Quality = "smooth", Audio = "pc", Image = "fill", Takeover = "ask",
             Autostart = true, Screensaver = false, NewAdminPin = "2468",
         };
         var json = c.ToJson();
@@ -17,6 +17,7 @@ public class TvConfigTests
         var back = TvConfig.FromJson(json);
         Assert.Equal("smooth", back.Quality);
         Assert.Equal("pc", back.Audio);
+        Assert.Equal("fill", back.Image);
         Assert.Equal("ask", back.Takeover);
         Assert.True(back.Autostart);
         Assert.False(back.Screensaver);
@@ -33,6 +34,7 @@ public class TvConfigTests
     [Theory]
     [InlineData("{\"quality\":\"ultra\"}")]
     [InlineData("{\"audio\":\"both\"}")]
+    [InlineData("{\"image\":\"zoom\"}")]
     [InlineData("{\"takeover\":\"maybe\"}")]
     [InlineData("{\"newAdminPin\":\"12\"}")]
     [InlineData("{\"newAdminPin\":\"12ab\"}")]

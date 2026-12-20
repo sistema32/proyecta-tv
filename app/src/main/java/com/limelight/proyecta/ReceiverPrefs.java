@@ -119,6 +119,17 @@ public class ReceiverPrefs {
                 .putBoolean("checkbox_host_audio", !onTv).apply();
     }
 
+    /** True: the picture fills the whole TV (it may stretch); false: it keeps its shape, with borders if needed. */
+    public boolean isFillScreen() {
+        return PreferenceManager.getDefaultSharedPreferences(context)
+                .getBoolean("checkbox_stretch_video", false);
+    }
+
+    public void setFillScreen(boolean fill) {
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putBoolean("checkbox_stretch_video", fill).apply();
+    }
+
     /** What happens when a second computer asks to cast while another one is being shown. */
     public enum TakeoverPolicy { NEVER, ASK, ALWAYS }
 

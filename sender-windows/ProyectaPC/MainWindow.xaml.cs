@@ -23,7 +23,8 @@ public partial class MainWindow : Window
 
     private List<TvEntry> _tvs = new();
     private TvEntry? _selected;
-    private TvEntry? _casting;
+    // The TVs showing this computer: one, or several at once (Sunshine streams to all of them)
+    private readonly List<TvEntry> _castingTo = new();
     private bool _busy;
     private bool _scanning;
     private SunshineStatus _sunshineStatus = SunshineStatus.NotInstalled;
@@ -99,12 +100,12 @@ public partial class MainWindow : Window
         };
         Closing += async (_, _) =>
         {
-            // Leave the TV free when the app is closed
-            if (_casting != null)
+            // Leave the TVs free when the app is closed
+            foreach (var tv in _castingTo.ToList())
             {
                 try
                 {
-                    await new ReceiverClient(_casting.Address, _casting.Port).StopAsync();
+                    await new ReceiverClient(tv.Address, tv.Port).StopAsync();
                 }
                 catch (Exception)
                 {
@@ -252,7 +253,7 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WmHotkey && _casting != null)
+        if (msg == WmHotkey && _castingTo.Count > 0)
         {
             var id = wParam.ToInt32();
             _ = ToggleScreenAsync(id == HotkeyBlack ? "black" : "freeze");
@@ -268,31 +269,55 @@ public partial class MainWindow : Window
     /// <summary>Pressing the same button again goes back to the live picture.</summary>
     private async Task ToggleScreenAsync(string mode)
     {
-        if (_casting == null)
+        if (_castingTo.Count == 0)
         {
             return;
         }
         var target = _screenMode == mode ? "live" : mode;
-        try
+        var errors = new List<string>();
+        var anyOk = false;
+        foreach (var tv in _castingTo.ToList())
         {
-            var (status, body) = await new ReceiverClient(_casting.Address, _casting.Port).SetScreenAsync(target);
-            if (status == HttpStatusCode.OK)
+            var error = await SetScreenOnAsync(tv, target);
+            if (error == null)
             {
-                _screenMode = target;
+                anyOk = true;
             }
             else
             {
-                MessageBox.Show(this, body.Message ?? $"La TV respondió con error {(int)status}.", "Proyecta",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                errors.Add(error);
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        if (anyOk)
         {
-            MessageBox.Show(this, ReceiverClient.ExplainFailure(ex, _casting.Name, _casting.Address), "Proyecta",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            _screenMode = target;
+        }
+        if (errors.Count > 0)
+        {
+            MessageBox.Show(this, string.Join("\n\n", errors), "Proyecta", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         UpdateCastButton();
     }
+
+    /// <summary>Sets black, freeze or live on one TV; returns the error to show, or null.</summary>
+    private static async Task<string?> SetScreenOnAsync(TvEntry tv, string mode)
+    {
+        try
+        {
+            var (status, body) = await new ReceiverClient(tv.Address, tv.Port).SetScreenAsync(mode);
+            return status == HttpStatusCode.OK ? null
+                : $"{tv.Name}: " + (body.Message ?? $"la TV respondió con error {(int)status}.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return ReceiverClient.ExplainFailure(ex, tv.Name, tv.Address);
+        }
+    }
+
+    private bool IsCasting(TvEntry tv) => _castingTo.Any(c => SameTv(c, tv));
+
+    private bool IsCasting(KnownTv tv) =>
+        _castingTo.Any(c => tv.Id != "" && c.Id == tv.Id || c.Address == tv.Address);
 
     // ---- Sunshine ----
 
@@ -527,7 +552,7 @@ public partial class MainWindow : Window
             MaxWidth = 160,
         });
         var detail = tv == null ? "Con su IP o código de sala"
-            : _casting != null && SameTv(_casting, tv) ? "Transmitiendo"
+            : IsCasting(tv) ? "Transmitiendo"
             : !tv.Online ? "No responde"
             : tv.Paired ? "Emparejada · " + tv.Address
             : tv.Address;
@@ -535,7 +560,7 @@ public partial class MainWindow : Window
         {
             Text = detail,
             FontSize = 12,
-            Foreground = tv != null && _casting != null && SameTv(_casting, tv)
+            Foreground = tv != null && IsCasting(tv)
                 ? new SolidColorBrush(Color.FromRgb(0x3D, 0xDC, 0x84))
                 : (Brush)FindResource("TextSoft"),
             Margin = new Thickness(0, 4, 0, 0),
@@ -551,15 +576,20 @@ public partial class MainWindow : Window
     private ContextMenu? BuildCardMenu(TvEntry tv)
     {
         var known = TvMemory.Find(_settings.KnownTvs, tv.Id, tv.Address);
-        if (known == null)
-        {
-            return null;
-        }
         var menu = new ContextMenu();
-        var forget = new MenuItem { Header = "Olvidar esta TV" };
-        forget.Click += async (_, _) => await ForgetTvAsync(known);
-        menu.Items.Add(forget);
-        return menu;
+        if (IsCasting(tv))
+        {
+            var stopHere = new MenuItem { Header = "Dejar de transmitir en esta TV" };
+            stopHere.Click += async (_, _) => await StopOnAsync(tv);
+            menu.Items.Add(stopHere);
+        }
+        if (known != null)
+        {
+            var forget = new MenuItem { Header = "Olvidar esta TV" };
+            forget.Click += async (_, _) => await ForgetTvAsync(known);
+            menu.Items.Add(forget);
+        }
+        return menu.Items.Count > 0 ? menu : null;
     }
 
     /// <summary>
@@ -567,7 +597,7 @@ public partial class MainWindow : Window
     /// </summary>
     internal async Task<bool> ForgetTvAsync(KnownTv tv)
     {
-        if (_casting != null && (_casting.Id == tv.Id && tv.Id != "" || _casting.Address == tv.Address))
+        if (IsCasting(tv))
         {
             MessageBox.Show(this, "Deja de transmitir a esta TV antes de olvidarla.", "Olvidar TV",
                 MessageBoxButton.OK, MessageBoxImage.Information);
@@ -677,20 +707,33 @@ public partial class MainWindow : Window
 
     private void UpdateCastButton()
     {
-        if (_casting != null)
+        TxtCastButton.Text = "Transmitir";
+        if (_castingTo.Count > 0)
         {
-            TxtCastTitle.Text = "Transmitiendo a " + _casting.Name;
+            var names = _castingTo.Select(t => t.Name).ToList();
+            var many = names.Count > 1;
+            TxtCastTitle.Text = "Transmitiendo a " + (many
+                ? string.Join(", ", names.Take(names.Count - 1)) + " y " + names[^1]
+                : names[0]);
             TxtCastDetail.Text = _screenMode switch
             {
-                "black" => "La TV está en negro",
-                "freeze" => "La imagen de la TV está congelada",
-                _ => "Tu pantalla se ve en la TV",
+                "black" => many ? "Las TVs están en negro" : "La TV está en negro",
+                "freeze" => many ? "La imagen de las TVs está congelada" : "La imagen de la TV está congelada",
+                _ => many ? "Tu pantalla se ve en las TVs" : "Tu pantalla se ve en la TV",
             };
             BtnBlack.Content = _screenMode == "black" ? "Mostrar" : "Pantalla negra";
             BtnFreeze.Content = _screenMode == "freeze" ? "Reanudar" : "Congelar";
-            BtnCast.Visibility = Visibility.Collapsed;
+            BtnStop.Content = many ? "Detener en todas" : "Detener";
             BtnStop.Visibility = Visibility.Visible;
             ScreenButtons.Visibility = Visibility.Visible;
+            // Another TV chosen in the list: offer to show this computer there too
+            var other = _selected != null && !IsCasting(_selected) ? _selected : null;
+            BtnCast.Visibility = other != null ? Visibility.Visible : Visibility.Collapsed;
+            if (other != null)
+            {
+                TxtCastButton.Text = "Mostrar también en " + other.Name;
+                BtnCast.IsEnabled = !_busy && other.Online;
+            }
             return;
         }
         _screenMode = "live";
@@ -717,9 +760,10 @@ public partial class MainWindow : Window
         else
         {
             TxtCastTitle.Text = _selected.Name;
-            TxtCastDetail.Text = _sunshineStatus == SunshineStatus.Ready
-                ? "Lista para transmitir"
-                : "Primero hay que dejar listo Sunshine";
+            TxtCastDetail.Text = _sunshineStatus != SunshineStatus.Ready ? "Primero hay que dejar listo Sunshine"
+                : !_selected.Online ? "No responde: revisa que esté encendida y con Proyecta TV abierta"
+                : _selected.Paired ? "Emparejada: lista para transmitir"
+                : "Lista para transmitir";
         }
         BtnCast.IsEnabled = _selected != null && _sunshineStatus == SunshineStatus.Ready;
     }
@@ -751,7 +795,10 @@ public partial class MainWindow : Window
             {
                 throw new InvalidOperationException(body.Message ?? $"La TV respondió con error {(int)status}.");
             }
-            _screenMode = "live";
+            if (_castingTo.Count == 0)
+            {
+                _screenMode = "live";
+            }
             _newPairingName = null;
 
             var pinDone = false;
@@ -770,8 +817,12 @@ public partial class MainWindow : Window
                 switch (info?.State)
                 {
                     case "streaming":
-                        _casting = tv;
                         RememberCast(tv, info);
+                        // The other TVs are in black or frozen: the new one joins in the same mode
+                        if (_screenMode != "live")
+                        {
+                            await SetScreenOnAsync(tv, _screenMode);
+                        }
                         return;
                     case "idle":
                         throw new InvalidOperationException(info.LastError ?? "La TV no pudo conectarse.");
@@ -850,50 +901,69 @@ public partial class MainWindow : Window
             _newPairingName = null;
         }
         _settings.Save();
-        _casting = tv with { Paired = true, LastUsed = known.LastUsed, Id = string.IsNullOrEmpty(info.Id) ? tv.Id : info.Id };
-        _tvs = TvMemory.Order(_tvs.Select(t => SameTv(t, tv) ? _casting : t));
+        var casting = tv with { Paired = true, LastUsed = known.LastUsed, Id = string.IsNullOrEmpty(info.Id) ? tv.Id : info.Id };
+        _castingTo.RemoveAll(c => SameTv(c, tv));
+        _castingTo.Add(casting);
+        _tvs = TvMemory.Order(_tvs.Select(t => SameTv(t, tv) ? casting : t));
+        _selected = casting;
     }
 
     private async void Stop_Click(object sender, RoutedEventArgs e)
     {
-        if (_casting == null)
+        foreach (var tv in _castingTo.ToList())
         {
-            return;
+            await StopOnAsync(tv, refresh: false);
         }
-        var tv = _casting;
-        try
-        {
-            await new ReceiverClient(tv.Address, tv.Port).StopAsync();
-        }
-        catch (HttpRequestException)
-        {
-            // The TV is gone; treat it as stopped
-        }
-        _casting = null;
         RenderTvs();
         UpdateCastButton();
     }
 
-    /// <summary>Notices when the stream was ended from the TV (Back on the remote).</summary>
+    /// <summary>Stops showing this computer on one TV; the others keep going.</summary>
+    private async Task StopOnAsync(TvEntry tv, bool refresh = true)
+    {
+        try
+        {
+            await new ReceiverClient(tv.Address, tv.Port).StopAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // The TV is gone; treat it as stopped
+        }
+        _castingTo.RemoveAll(c => SameTv(c, tv));
+        if (refresh)
+        {
+            RenderTvs();
+            UpdateCastButton();
+        }
+    }
+
+    /// <summary>Notices when a stream was ended from a TV (Back on the remote).</summary>
     private async Task RefreshCastingStateAsync()
     {
-        if (_casting == null || _busy)
+        if (_castingTo.Count == 0 || _busy)
         {
             return;
         }
-        try
+        var changed = false;
+        foreach (var tv in _castingTo.ToList())
         {
-            var info = await new ReceiverClient(_casting.Address, _casting.Port).GetInfoAsync();
-            if (info?.State != "streaming")
+            try
             {
-                _casting = null;
-                RenderTvs();
-                UpdateCastButton();
+                var info = await new ReceiverClient(tv.Address, tv.Port).GetInfoAsync();
+                if (info?.State == "streaming")
+                {
+                    continue;
+                }
             }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                // Gone: no longer showing this computer
+            }
+            _castingTo.RemoveAll(c => SameTv(c, tv));
+            changed = true;
         }
-        catch (HttpRequestException)
+        if (changed)
         {
-            _casting = null;
             RenderTvs();
             UpdateCastButton();
         }

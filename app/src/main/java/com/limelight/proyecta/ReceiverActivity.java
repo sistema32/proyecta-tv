@@ -669,6 +669,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         if (config.quality != null) {
             receiverPrefs.setQuality(config.quality);
         }
+        if (config.fillScreen != null) {
+            receiverPrefs.setFillScreen(config.fillScreen);
+        }
         if (config.audioOnTv != null) {
             receiverPrefs.setAudioOnTv(config.audioOnTv);
         }
@@ -693,6 +696,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             o.put("name", receiverPrefs.getName());
             o.put("quality", receiverPrefs.getQuality().name().toLowerCase(java.util.Locale.ROOT));
             o.put("audio", receiverPrefs.isAudioOnTv() ? "tv" : "pc");
+            o.put("image", receiverPrefs.isFillScreen() ? "fill" : "fit");
             o.put("takeover", receiverPrefs.getTakeoverPolicy().name().toLowerCase(java.util.Locale.ROOT));
             o.put("autostart", receiverPrefs.isAutostart());
             o.put("screensaver", receiverPrefs.isScreensaverEnabled());
@@ -1170,6 +1174,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         String[] items = {
                 getString(R.string.settings_quality, qualityLabel),
                 getString(R.string.settings_audio, getString(receiverPrefs.isAudioOnTv() ? R.string.audio_tv : R.string.audio_pc)),
+                getString(R.string.settings_image, getString(receiverPrefs.isFillScreen() ? R.string.image_fill : R.string.image_fit)),
                 getString(R.string.settings_takeover, takeoverLabel(receiverPrefs.getTakeoverPolicy())),
                 getString(R.string.settings_autostart, autostartLabel()),
                 getString(R.string.settings_screensaver, getString(receiverPrefs.isScreensaverEnabled() ? R.string.value_on : R.string.value_off)),
@@ -1190,26 +1195,30 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                             showSettingsDialog();
                             break;
                         case 2:
-                            showTakeoverDialog();
+                            receiverPrefs.setFillScreen(!receiverPrefs.isFillScreen());
+                            showSettingsDialog();
                             break;
                         case 3:
-                            toggleAutostart();
+                            showTakeoverDialog();
                             break;
                         case 4:
+                            toggleAutostart();
+                            break;
+                        case 5:
                             receiverPrefs.setScreensaverEnabled(!receiverPrefs.isScreensaverEnabled());
                             resetScreensaverTimer();
                             showSettingsDialog();
                             break;
-                        case 5:
+                        case 6:
                             showAdminPinDialog();
                             break;
-                        case 6:
+                        case 7:
                             showDiagnosticsDialog();
                             break;
-                        case 7:
+                        case 8:
                             startActivity(new Intent(ReceiverActivity.this, StreamSettings.class));
                             break;
-                        case 8:
+                        case 9:
                             startActivity(new Intent(ReceiverActivity.this, PcView.class));
                             break;
                     }

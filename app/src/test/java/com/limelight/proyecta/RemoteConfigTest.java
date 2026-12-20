@@ -25,11 +25,12 @@ public class RemoteConfigTest {
 
     @Test
     public void parsesEveryField() throws Exception {
-        RemoteConfig c = parse("{\"name\":\" Sala 3 \",\"quality\":\"slow_network\",\"audio\":\"pc\","
+        RemoteConfig c = parse("{\"name\":\" Sala 3 \",\"quality\":\"slow_network\",\"audio\":\"pc\",\"image\":\"fill\","
                 + "\"takeover\":\"never\",\"autostart\":true,\"screensaver\":false,\"newAdminPin\":\"2468\"}");
         assertEquals("Sala 3", c.name);
         assertEquals(ReceiverPrefs.Quality.SLOW_NETWORK, c.quality);
         assertFalse(c.audioOnTv);
+        assertTrue(c.fillScreen);
         assertEquals(ReceiverPrefs.TakeoverPolicy.NEVER, c.takeover);
         assertTrue(c.autostart);
         assertFalse(c.screensaver);
@@ -42,6 +43,7 @@ public class RemoteConfigTest {
         assertTrue(c.audioOnTv);
         assertNull(c.name);
         assertNull(c.quality);
+        assertNull(c.fillScreen);
         assertNull(c.takeover);
         assertNull(c.autostart);
         assertNull(c.newAdminPin);
@@ -59,6 +61,7 @@ public class RemoteConfigTest {
         assertRejected("{\"name\":\"   \"}");
         assertRejected("{\"quality\":\"ultra\"}");
         assertRejected("{\"audio\":\"both\"}");
+        assertRejected("{\"image\":\"zoom\"}");
         assertRejected("{\"takeover\":\"sometimes\"}");
         assertRejected("{\"autostart\":\"yes\"}");
         assertRejected("{\"newAdminPin\":\"12\"}");
