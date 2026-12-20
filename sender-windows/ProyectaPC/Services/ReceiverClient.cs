@@ -39,6 +39,10 @@ public sealed class ShowInfo
     [JsonPropertyName("count")] public int Count { get; set; }
     [JsonPropertyName("paused")] public bool Paused { get; set; }
     [JsonPropertyName("mine")] public bool Mine { get; set; }
+    /// <summary>Only for this computer's slideshow: [file, page] of each slide.</summary>
+    [JsonPropertyName("slides")] public List<int[]>? Slides { get; set; }
+    /// <summary>Only for this computer's slideshow: the names of its files, in order.</summary>
+    [JsonPropertyName("files")] public List<string>? Files { get; set; }
 }
 
 public sealed class ReceiverResponse
@@ -133,7 +137,7 @@ public sealed class ReceiverClient
     /// </summary>
     public async Task<(HttpStatusCode Status, JsonObject Body)> StartShowAsync(string senderName,
         IEnumerable<(string Name, long Size)> files, int intervalSeconds, string? token, CancellationToken ct = default,
-        IReadOnlyList<string?>? sha256s = null)
+        IReadOnlyList<string?>? sha256s = null, bool append = false)
     {
         var list = files.Select((f, i) =>
         {
@@ -150,6 +154,11 @@ public sealed class ReceiverClient
             ["interval"] = intervalSeconds,
             ["files"] = new JsonArray(list),
         };
+        if (append)
+        {
+            // Into this computer's slideshow on screen
+            request["append"] = true;
+        }
         if (!string.IsNullOrEmpty(token))
         {
             request["token"] = token;
@@ -209,11 +218,17 @@ public sealed class ReceiverClient
         return (resp.StatusCode, await ReadBody(resp, ct));
     }
 
-    /// <summary>action: start, next, prev, pause or stop.</summary>
+    /// <summary>action: start, next, prev, pause, stop, or goto with <paramref name="index"/> (from 0).</summary>
     public async Task<(HttpStatusCode Status, ReceiverResponse Body)> ShowControlAsync(string session, string action,
-        CancellationToken ct = default)
+        CancellationToken ct = default, int? index = null)
     {
-        var resp = await Http.PostAsJsonAsync(_baseUrl + "/api/v1/show/control", new { session, action }, ct);
+        var request = new JsonObject { ["session"] = session, ["action"] = action };
+        if (index is int i)
+        {
+            request["index"] = i;
+        }
+        using var content = new StringContent(request.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+        var resp = await Http.PostAsync(_baseUrl + "/api/v1/show/control", content, ct);
         return (resp.StatusCode, await ReadBody(resp, ct));
     }
 

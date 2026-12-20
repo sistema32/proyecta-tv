@@ -140,6 +140,27 @@ PY
     "$base/control" > /dev/null || fail "The slideshow from cached files did not start"
   sleep 3
   curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"count":3' || fail "The cached slideshow is not showing"
+  # One more picture at the end of the slideshow on screen, then straight back to the first slide
+  curl -sf --max-time 10 -X POST -H 'Content-Type: application/json' \
+    -d "{\"sender\":\"CI\",\"token\":\"$token\",\"append\":true,\"files\":[{\"name\":\"foto.png\",\"size\":$png_size,\"sha256\":\"$png_sha\"}]}" \
+    http://127.0.0.1:47900/api/v1/show > "$OUT/show-add.json" || fail "Adding to the slideshow failed"
+  added=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["session"])' "$OUT/show-add.json")
+  curl -sf --max-time 5 -X POST -H 'Content-Type: application/json' -d "{\"session\":\"$added\",\"action\":\"start\"}" \
+    "$base/control" > /dev/null || fail "The added file did not start"
+  sleep 2
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info > "$OUT/info-add.json"
+  echo "info after adding: $(cat "$OUT/info-add.json")"
+  python3 - "$OUT/info-add.json" <<'PY' || fail "The added picture is not at the end of the slideshow"
+import json, sys
+show = json.load(open(sys.argv[1]))["show"]
+assert show["count"] == 4 and show["index"] == 3, show
+assert show["slides"] == [[0, 0], [1, 0], [1, 1], [2, 0]] and show["files"][2] == "foto.png", show
+PY
+  curl -sf --max-time 5 -X POST -H 'Content-Type: application/json' -d "{\"session\":\"$again\",\"action\":\"goto\",\"index\":0}" \
+    "$base/control" > /dev/null || fail "Going to a slide failed"
+  sleep 1
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"index":0' || fail "Going to the first slide did not work"
+  echo "Adding files and going to a slide passed"
   curl -sf --max-time 5 -X POST -H 'Content-Type: application/json' -d "{\"session\":\"$again\",\"action\":\"stop\"}" "$base/control" > /dev/null
   sleep 2
   echo "Cached files passed"

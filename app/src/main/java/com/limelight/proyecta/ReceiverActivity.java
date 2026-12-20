@@ -414,6 +414,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             if (SlideshowActivity.State.active && !host.equals(SlideshowActivity.State.host)) {
                 return ControlServer.Response.of(409, "busy", getString(R.string.show_busy_other));
             }
+            if (show.append && !SlideshowActivity.State.active) {
+                return ControlServer.Response.of(409, "idle", getString(R.string.show_not_showing));
+            }
         }
 
         String newToken = null;
@@ -514,6 +517,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 if (state != State.IDLE) {
                     return ControlServer.Response.of(409, "busy", getString(R.string.show_busy_streaming));
                 }
+                if (s.request.append && (!SlideshowActivity.State.active || !host.equals(SlideshowActivity.State.host))) {
+                    return ControlServer.Response.of(409, "idle", getString(R.string.show_not_showing));
+                }
                 s.started = true;
             }
             int n = s.request.items.size();
@@ -524,6 +530,20 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 paths[i] = s.fileFor(i).getAbsolutePath();
                 kinds[i] = s.request.items.get(i).kind.name();
                 names[i] = s.request.items.get(i).name;
+            }
+            if (s.request.append) {
+                // Into the slideshow on screen, which then owns the files
+                final String showing = SlideshowActivity.State.session;
+                sendBroadcast(new Intent(SlideshowActivity.ACTION_CONTROL)
+                        .setPackage(getPackageName())
+                        .putExtra(SlideshowActivity.EXTRA_SESSION, showing)
+                        .putExtra(SlideshowActivity.EXTRA_ACTION, "add")
+                        .putExtra(SlideshowActivity.EXTRA_PATHS, paths)
+                        .putExtra(SlideshowActivity.EXTRA_KINDS, kinds)
+                        .putExtra(SlideshowActivity.EXTRA_NAMES, names)
+                        .putExtra(SlideshowActivity.EXTRA_DIR, s.dir.getAbsolutePath()));
+                DiagnosticsLog.event("Slideshow from " + s.request.sender + ": " + n + " more file(s)");
+                return ControlServer.Response.of(200, "showing", null);
             }
             final Intent intent = new Intent(this, SlideshowActivity.class)
                     .putExtra(SlideshowActivity.EXTRA_PATHS, paths)
@@ -542,11 +562,27 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             DiagnosticsLog.event("Slideshow from " + s.request.sender + ": " + n + " file(s)");
             return ControlServer.Response.of(200, "showing", null);
         }
-        if (!action.equals("next") && !action.equals("prev") && !action.equals("pause") && !action.equals("stop")) {
-            return ControlServer.Response.of(400, "error", "action must be start, next, prev, pause or stop");
+        if (!action.equals("next") && !action.equals("prev") && !action.equals("pause") && !action.equals("stop")
+                && !action.equals("goto")) {
+            return ControlServer.Response.of(400, "error", "action must be start, next, prev, pause, goto or stop");
         }
         if (!SlideshowActivity.State.active || !host.equals(SlideshowActivity.State.host)) {
             return ControlServer.Response.of(409, "idle", getString(R.string.show_not_showing));
+        }
+        if (action.equals("goto")) {
+            int target = request.optInt("index", -1);
+            if (target < 0 || target >= SlideshowActivity.State.count) {
+                return ControlServer.Response.of(400, "error", "index must be a slide number from 0");
+            }
+            String showing = SlideshowActivity.State.session;
+            if (showing != null) {
+                sendBroadcast(new Intent(SlideshowActivity.ACTION_CONTROL)
+                        .setPackage(getPackageName())
+                        .putExtra(SlideshowActivity.EXTRA_SESSION, showing)
+                        .putExtra(SlideshowActivity.EXTRA_ACTION, "goto")
+                        .putExtra(SlideshowActivity.EXTRA_INDEX, target));
+            }
+            return ControlServer.Response.of(200, "showing", null);
         }
         sendSlideshowAction(action);
         return ControlServer.Response.of(200, "showing", null);
@@ -711,7 +747,19 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                         show.put("index", SlideshowActivity.State.index);
                         show.put("count", SlideshowActivity.State.count);
                         show.put("paused", SlideshowActivity.State.paused);
-                        show.put("mine", host.equals(SlideshowActivity.State.host));
+                        boolean mine = host.equals(SlideshowActivity.State.host);
+                        show.put("mine", mine);
+                        if (mine) {
+                            // What each slide is, for thumbnails on the computer
+                            int[] files = SlideshowActivity.State.slideFiles;
+                            int[] pages = SlideshowActivity.State.slidePages;
+                            org.json.JSONArray slides = new org.json.JSONArray();
+                            for (int i = 0; i < files.length && i < pages.length; i++) {
+                                slides.put(new org.json.JSONArray().put(files[i]).put(pages[i]));
+                            }
+                            show.put("slides", slides);
+                            show.put("files", new org.json.JSONArray(java.util.Arrays.asList(SlideshowActivity.State.fileNames)));
+                        }
                         o.put("show", show);
                     }
                 }

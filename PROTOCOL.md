@@ -119,7 +119,9 @@ El computador envía los archivos a la TV y esta los muestra como presentación,
 
 2. `PUT /api/v1/show/file?s=<session>&i=<n>` con el archivo como cuerpo. `Content-Length` debe ser el tamaño anunciado. Solo lo acepta el computador que abrió la sesión, durante 15 minutos.
 
-3. `POST /api/v1/show/control` con `{"session": "…", "action": "start"}` cuando llegaron todos. Después `{"action": "next" | "prev" | "pause" | "stop"}` (solo el computador que la inició; `409` si ya terminó).
+3. `POST /api/v1/show/control` con `{"session": "…", "action": "start"}` cuando llegaron todos. Después `{"action": "next" | "prev" | "pause" | "stop"}`, o `{"action": "goto", "index": 6}` para ir a una diapositiva (desde 0). Solo el computador que la inició; `409` si ya terminó.
+
+**Agregar a la presentación en curso:** el mismo computador repite el paso 1 con `"append": true` y luego los pasos 2 y 3. Al hacer `start`, los archivos se agregan al final y la TV va al primero de ellos (`409` si ya no hay presentación suya). Mientras se muestra, `/api/v1/info` le entrega a ese computador `show.slides` (`[archivo, página]` de cada diapositiva) y `show.files` (los nombres), para que muestre miniaturas.
 
 Si un computador pide transmitir su pantalla, la presentación termina.
 

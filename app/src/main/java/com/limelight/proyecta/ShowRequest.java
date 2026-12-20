@@ -47,10 +47,13 @@ final class ShowRequest {
 
     final String sender;
     final int intervalSeconds;
+    /** Adds the files to this computer's slideshow on screen instead of starting a new one. */
+    final boolean append;
     final String token;
     final List<Item> items;
 
-    private ShowRequest(String sender, int intervalSeconds, String token, List<Item> items) {
+    private ShowRequest(String sender, int intervalSeconds, String token, List<Item> items, boolean append) {
+        this.append = append;
         this.sender = sender;
         this.intervalSeconds = intervalSeconds;
         this.token = token;
@@ -138,6 +141,6 @@ final class ShowRequest {
             }
             items.add(new Item(name, extensionOf(name), kind, size, sha));
         }
-        return new ShowRequest(sender, interval, token, items);
+        return new ShowRequest(sender, interval, token, items, o.optBoolean("append", false));
     }
 }

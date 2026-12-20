@@ -63,8 +63,17 @@ final class ProyectaClient {
      * can wait up to about a minute.
      */
     Answer startShow(String sender, String token, String[] names, long[] sizes, String[] sha256s, int interval) {
+        return startShow(sender, token, names, sizes, sha256s, interval, false);
+    }
+
+    /** With append, the files go at the end of this phone's slideshow on screen. */
+    Answer startShow(String sender, String token, String[] names, long[] sizes, String[] sha256s, int interval,
+                     boolean append) {
         JSONObject o = new JSONObject();
         try {
+            if (append) {
+                o.put("append", true);
+            }
             o.put("sender", sender);
             o.put("interval", interval);
             if (token != null && !token.isEmpty()) {

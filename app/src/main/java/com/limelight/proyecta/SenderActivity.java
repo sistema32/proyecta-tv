@@ -49,6 +49,8 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
     private static final int REQ_MEDIA = 1;
     private static final int REQ_PDF = 2;
     private static final int REQ_CAMERA = 3;
+    /** Files added to the slideshow on screen. */
+    private static final int REQ_ADD = 40;
     private static final int REQ_QR = 4;
     private static final int PERM_QR = 10;
     private static final int PERM_PHOTO = 11;
@@ -75,6 +77,8 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
 
     // Sending and controlling a presentation
     private volatile boolean cancelled;
+    /** The files being sent go into the slideshow on screen. */
+    private boolean appending;
     private ProyectaClient client;
     private String session;
     private TextView statusText;
@@ -699,6 +703,16 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
         pick(intent, REQ_MEDIA);
     }
 
+    /** Photos, videos or PDF for the end of the slideshow on screen. */
+    private void pickMore() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*", "application/pdf"});
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        pick(intent, REQ_ADD);
+    }
+
     private void pickPdf() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -787,17 +801,23 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
             }
         }
         if (!uris.isEmpty()) {
-            startSend(uris);
+            // Chosen from the presentation controls: added to the slideshow on screen
+            startSend(uris, requestCode == REQ_ADD);
         }
     }
 
     // ---- Sending ----
 
     private void startSend(final List<Uri> uris) {
+        startSend(uris, false);
+    }
+
+    private void startSend(final List<Uri> uris, final boolean append) {
         cancelled = false;
+        appending = append;
         buildSendingScreen();
         final SenderTvs.Tv tv = selected;
-        work.execute(() -> send(tv, uris));
+        work.execute(() -> send(tv, uris, append));
     }
 
     private void buildSendingScreen() {
@@ -845,6 +865,11 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
 
     private void cancelSend() {
         cancelled = true;
+        if (appending) {
+            // The slideshow on screen keeps going
+            showControl();
+            return;
+        }
         final ProyectaClient c = client;
         final String s = session;
         if (c != null && s != null) {
@@ -854,7 +879,7 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
     }
 
     /** Background thread. */
-    private void send(SenderTvs.Tv tv, List<Uri> uris) {
+    private void send(SenderTvs.Tv tv, List<Uri> uris, boolean append) {
         SendFiles.Result r = SendFiles.prepare(this, uris);
         if (cancelled) {
             return;
@@ -885,7 +910,7 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
 
         ProyectaClient c = new ProyectaClient(tv.address, tv.port);
         client = c;
-        ProyectaClient.Answer a = c.startShow(prefs.getName(), tv.token, names, sizes, shas, 0);
+        ProyectaClient.Answer a = c.startShow(prefs.getName(), tv.token, names, sizes, shas, 0, append);
         if (cancelled) {
             return;
         }
@@ -972,7 +997,11 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
             if (screen != Screen.SENDING) {
                 return;
             }
-            showTv();
+            if (appending) {
+                showControl();
+            } else {
+                showTv();
+            }
             message(text);
         });
     }
@@ -1022,6 +1051,9 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
         pauseButton = ui.button(getString(R.string.sender_pause), SenderUi.VALUE, false, v -> control("pause"));
         TextView stop = ui.button(getString(R.string.sender_stop), SenderUi.RED, false, v -> control("stop"));
         column.addView(ui.pair(pauseButton, stop), SenderUi.matchWidth(ui.dp(20)));
+
+        TextView add = ui.button(getString(R.string.sender_add_files), SenderUi.BLUE, false, v -> pickMore());
+        column.addView(add, SenderUi.matchWidth(ui.dp(20)));
 
         TextView hint = ui.text(getString(R.string.sender_volume_hint), 14, SenderUi.SECONDARY);
         hint.setGravity(Gravity.CENTER);

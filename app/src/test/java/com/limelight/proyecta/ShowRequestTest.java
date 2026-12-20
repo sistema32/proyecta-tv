@@ -1,6 +1,8 @@
 package com.limelight.proyecta;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.fail;
 
@@ -34,6 +36,13 @@ public class ShowRequestTest {
         // Only the name is kept, never the path
         assertEquals("patio.jpg", r.items.get(1).name);
         assertEquals(ShowRequest.Kind.VIDEO, r.items.get(2).kind);
+    }
+
+    @Test
+    public void appendIsOptional() throws Exception {
+        String files = "\"files\":[{\"name\":\"a.png\",\"size\":1}]";
+        assertFalse(ShowRequest.parse(new JSONObject("{" + files + "}"), "x").append);
+        assertTrue(ShowRequest.parse(new JSONObject("{\"append\":true," + files + "}"), "x").append);
     }
 
     @Test

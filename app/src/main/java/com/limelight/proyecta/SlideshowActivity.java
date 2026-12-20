@@ -49,6 +49,9 @@ public class SlideshowActivity extends Activity {
     static final String EXTRA_DIR = "dir";
     static final String EXTRA_HOST = "host";
     static final String EXTRA_SESSION = "session";
+    static final String EXTRA_INDEX = "index";
+    /** Most slides one slideshow holds, files added later included. */
+    static final int MAX_SLIDES = 500;
 
     /** What the TV is showing, for GET /api/v1/info. Written on the main thread. */
     static final class State {
@@ -59,6 +62,10 @@ public class SlideshowActivity extends Activity {
         static volatile int index;
         static volatile int count;
         static volatile boolean paused;
+        /** Per slide: which file, which page; and the file names. For the computer's thumbnails. */
+        static volatile int[] slideFiles = new int[0];
+        static volatile int[] slidePages = new int[0];
+        static volatile String[] fileNames = new String[0];
     }
 
     /** One slide: a picture, one page of a PDF, or a video. */
@@ -78,7 +85,7 @@ public class SlideshowActivity extends Activity {
     private String[] kinds;
     private String[] names;
     private int intervalSeconds;
-    private File dir;
+    private final List<File> dirs = new ArrayList<>();
     private int index;
     private boolean paused;
     private String session;
@@ -99,7 +106,7 @@ public class SlideshowActivity extends Activity {
         public void onReceive(Context context, Intent intent) {
             // Only orders for this slideshow: a stop for the previous one must not end this one
             if (session != null && session.equals(intent.getStringExtra(EXTRA_SESSION))) {
-                handleAction(intent.getStringExtra(EXTRA_ACTION));
+                handleAction(intent.getStringExtra(EXTRA_ACTION), intent);
             }
         }
     };
@@ -117,7 +124,9 @@ public class SlideshowActivity extends Activity {
         intervalSeconds = in.getIntExtra(EXTRA_INTERVAL, 0);
         session = in.getStringExtra(EXTRA_SESSION);
         String dirPath = in.getStringExtra(EXTRA_DIR);
-        dir = dirPath != null ? new File(dirPath) : null;
+        if (dirPath != null) {
+            dirs.add(new File(dirPath));
+        }
         if (paths == null || kinds == null || names == null || paths.length == 0) {
             finish();
             return;
@@ -143,7 +152,7 @@ public class SlideshowActivity extends Activity {
         setContentView(root);
         tvOverlay = TvOverlay.attach(this);
 
-        buildSlides();
+        buildSlides(0);
         if (slides.isEmpty()) {
             finish();
             return;
@@ -160,17 +169,17 @@ public class SlideshowActivity extends Activity {
         State.active = true;
         State.paused = false;
         State.host = in.getStringExtra(EXTRA_HOST);
-        State.count = slides.size();
+        publishSlides();
         show(0);
     }
 
     /** Every PDF page is its own slide. */
-    private void buildSlides() {
-        for (int f = 0; f < paths.length; f++) {
+    private void buildSlides(int firstFile) {
+        for (int f = firstFile; f < paths.length && slides.size() < MAX_SLIDES; f++) {
             if ("PDF".equals(kinds[f])) {
                 try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(new File(paths[f]), ParcelFileDescriptor.MODE_READ_ONLY);
                      PdfRenderer r = new PdfRenderer(fd)) {
-                    for (int p = 0; p < r.getPageCount(); p++) {
+                    for (int p = 0; p < r.getPageCount() && slides.size() < MAX_SLIDES; p++) {
                         slides.add(new Slide(f, p));
                     }
                 } catch (IOException | SecurityException e) {
@@ -182,11 +191,65 @@ public class SlideshowActivity extends Activity {
         }
     }
 
-    private void handleAction(String action) {
+    /** What the computer that started the slideshow sees of it (see State). */
+    private void publishSlides() {
+        int[] files = new int[slides.size()];
+        int[] pages = new int[slides.size()];
+        for (int i = 0; i < slides.size(); i++) {
+            files[i] = slides.get(i).file;
+            pages[i] = slides.get(i).page;
+        }
+        State.fileNames = names.clone();
+        State.slideFiles = files;
+        State.slidePages = pages;
+        State.count = slides.size();
+    }
+
+    /** More files from the same computer, at the end of the slideshow. */
+    private void addFiles(Intent in) {
+        String[] p = in.getStringArrayExtra(EXTRA_PATHS);
+        String[] k = in.getStringArrayExtra(EXTRA_KINDS);
+        String[] n = in.getStringArrayExtra(EXTRA_NAMES);
+        String d = in.getStringExtra(EXTRA_DIR);
+        if (d != null) {
+            dirs.add(new File(d));
+        }
+        if (p == null || k == null || n == null || p.length == 0) {
+            return;
+        }
+        int first = paths.length;
+        paths = concat(paths, p);
+        kinds = concat(kinds, k);
+        names = concat(names, n);
+        int before = slides.size();
+        buildSlides(first);
+        publishSlides();
+        if (slides.size() > before) {
+            // Straight to the first new slide: that is what was just sent
+            show(before);
+        }
+    }
+
+    private static String[] concat(String[] a, String[] b) {
+        String[] r = java.util.Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, r, a.length, b.length);
+        return r;
+    }
+
+    private void handleAction(String action, Intent intent) {
         if (action == null) {
             return;
         }
         switch (action) {
+            case "add":
+                addFiles(intent);
+                break;
+            case "goto":
+                int target = intent.getIntExtra(EXTRA_INDEX, -1);
+                if (target >= 0 && target < slides.size()) {
+                    show(target);
+                }
+                break;
             case "next":
                 move(1, false);
                 break;
@@ -435,13 +498,16 @@ public class SlideshowActivity extends Activity {
             State.session = null;
             State.active = false;
             State.host = null;
+            State.slideFiles = new int[0];
+            State.slidePages = new int[0];
+            State.fileNames = new String[0];
         }
         if (video != null) {
             video.stopPlayback();
         }
         closePdf();
-        if (dir != null) {
-            ShowSession.deleteTree(dir);
+        for (File d : dirs) {
+            ShowSession.deleteTree(d);
         }
     }
 }
