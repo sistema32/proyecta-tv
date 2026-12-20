@@ -6,7 +6,7 @@ El repositorio tiene dos partes:
 - **Proyecta TV** (`app/`): el receptor que se instala en la TV.
 - **Proyecta PC** (`sender-windows/`): la app de Windows que elige la TV y transmite.
 
-El receptor Se basa en [Moonlight para Android](https://github.com/moonlight-stream/moonlight-android) y usa [Sunshine](https://github.com/LizardByte/Sunshine) en el computador como motor de transmisión.
+El receptor se basa en [Moonlight para Android](https://github.com/moonlight-stream/moonlight-android) y usa [Sunshine](https://github.com/LizardByte/Sunshine) en el computador como motor de transmisión.
 
 > Estado: **prototipo (0.1)**. Falta probarlo en TVs reales.
 
@@ -35,10 +35,12 @@ El detalle del protocolo está en [PROTOCOL.md](PROTOCOL.md).
 
 ## Diferencias con Moonlight
 
-- La pantalla de inicio funciona como un lanzador de TV: arriba la red y el nombre de la TV; un banner con el código QR, las instrucciones, la IP y el estado (o el PIN durante el emparejamiento); y fichas grandes para el control remoto: *Transmitir desde PC*, *Equipos conectados* (lista de computadores emparejados, con opción de olvidarlos), *Calidad de imagen*, *Cambiar nombre* y *Ajustes*. La interfaz original de Moonlight queda en *Ajustes → Modo avanzado*.
+- La pantalla de inicio funciona como un lanzador de TV: arriba el nombre de la red Wi-Fi (o «Cable») y el nombre de la TV; un banner con el código QR, las instrucciones, la IP y el estado (o el PIN durante el emparejamiento); y fichas grandes para el control remoto: *Transmitir desde PC*, *Equipos conectados* (lista de computadores emparejados, con opción de olvidarlos), *Calidad de imagen*, *Cambiar nombre* y *Ajustes*. La interfaz original de Moonlight queda en *Ajustes → Modo avanzado*.
 - Sin red, la TV lo dice en pantalla y *Transmitir desde PC* abre los ajustes de red. Al conectarse, la pantalla se actualiza sola y la TV se anuncia en la red.
 - **Código QR para el celular:** al escanearlo se abre una página que muestra el nombre y el estado de la TV en vivo, los pasos para conectar el computador y, durante el emparejamiento, el PIN en grande. El QR lleva una clave aleatoria; la página solo muestra el PIN con la clave vigente, y la clave cambia después de cada emparejamiento (hay que volver a escanear para ver un PIN nuevo). La página no carga nada de Internet.
-- **Ajustes** simples: calidad de imagen (Texto nítido, Video fluido o Red lenta), dónde suena el audio (TV o computador) y si otro computador puede reemplazar la transmisión en curso (desactivado por defecto).
+- **Código de sala** (por ejemplo `26-TE`): en redes que bloquean la búsqueda automática, el computador agrega la TV escribiendo ese código en vez de la IP.
+- **Ajustes** simples: calidad de imagen (Texto nítido, Video fluido o Red lenta), dónde suena el audio (TV o computador), qué pasa si otro computador quiere transmitir (*No permitir*, *Preguntar en la TV* —por defecto, se acepta o rechaza con el control remoto— o *Permitir siempre*), abrir al encender la TV, protector de pantalla (tras 10 minutos sin uso, para no marcar pantallas OLED), PIN de administrador (protege los ajustes) y **Diagnóstico** (IP, código, anuncio mDNS y las últimas solicitudes recibidas).
+- Para mostrar el nombre del Wi-Fi, Android exige el permiso de ubicación: la TV explica por qué antes de pedirlo. Proyecta no usa la ubicación.
 - La conexión se inicia desde el computador, no desde la TV.
 - En el primer inicio se aplican ajustes para texto nítido: resolución nativa de la TV, bitrate de 20 Mbps (40 Mbps en 4K), ritmo de cuadros equilibrado, audio en la TV, sin controles en pantalla y sin avisos sobre la conexión.
 - La TV no se apaga mientras la app está abierta.
@@ -57,7 +59,18 @@ El detalle del protocolo está en [PROTOCOL.md](PROTOCOL.md).
 **Transmitir con Proyecta PC (Windows):**
 1. Descarga `ProyectaPC.exe` (en GitHub: Actions → la última ejecución → artefacto `proyecta-pc-windows`) y ábrelo.
 2. Si falta Sunshine, presiona **Instalar Sunshine**: la app descarga el instalador oficial y lo abre. Después presiona **Configurar** y acepta el permiso de administrador (solo una vez). La app crea un usuario propio para Sunshine con una contraseña aleatoria que nadie más conoce, desactiva el control del PC desde la TV y bloquea la interfaz web de Sunshine: solo responde desde este computador y nadie puede iniciar sesión en ella. (No se puede apagar del todo porque Proyecta usa su API local para aprobar el PIN.)
-3. Elige la TV en la lista (o **Agregar TV por IP**) y presiona **Transmitir**. La primera vez, escribe el PIN que muestra la TV.
+3. Elige la TV en la lista (o **Agregar TV** con su código de sala o IP) y presiona **Transmitir**. La primera vez, escribe el PIN que muestra la TV.
+4. Mientras transmites: **Pantalla negra** (Ctrl+Alt+B) y **Congelar** (Ctrl+Alt+F); otra vez el mismo botón vuelve a la imagen en vivo.
+
+Otras funciones de Proyecta PC:
+- Muestra el nombre de la red y avisa si Windows la trata como **pública** (bloquea la búsqueda de TVs), con un botón para cambiarla a privada.
+- Al configurar Sunshine agrega reglas de firewall limitadas a la red local.
+- **Menú → Elegir la pantalla que se muestra** cuando el computador tiene dos monitores.
+- **Menú → Diagnóstico**: revisa Sunshine, firewall, perfil de red y cada TV, con un botón para copiar el informe.
+- **Menú → Configurar una TV**: cambia los ajustes de una TV y los guarda como `proyecta.json` para repetirlos en otras salas, también por línea de comandos (ver [PROTOCOL.md](PROTOCOL.md)).
+- Avisa cuando hay una versión nueva publicada.
+
+Para probar en una sala real, sigue la [guía de prueba](docs/PRUEBA.md).
 
 **Transmitir con el emisor de prueba (Python 3, cualquier sistema):**
 

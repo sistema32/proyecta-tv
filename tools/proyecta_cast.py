@@ -157,6 +157,16 @@ def cmd_stop(args):
     print("Detenido." if status == 200 else f"Error {status}: {body.get('message', body)}")
 
 
+def cmd_info(args):
+    status, body = control(args.tv, "GET", "/api/v1/info")
+    print(json.dumps(body, ensure_ascii=False, indent=2))
+
+
+def cmd_screen(args):
+    status, body = control(args.tv, "POST", "/api/v1/screen", {"mode": args.mode})
+    print(f"Pantalla: {args.mode}" if status == 200 else f"Error {status}: {body.get('message', body)}")
+
+
 def main():
     p = argparse.ArgumentParser(description="Emisor de prueba para Proyecta TV")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -168,8 +178,13 @@ def main():
     c.add_argument("--sunshine-port", type=int, default=47989)
     s = sub.add_parser("stop", help="dejar de mostrar la pantalla")
     s.add_argument("--tv", required=True)
+    i = sub.add_parser("info", help="ver el estado de una TV (diagnóstico)")
+    i.add_argument("--tv", required=True)
+    sc = sub.add_parser("screen", help="poner la TV en negro, congelarla o volver a la imagen en vivo")
+    sc.add_argument("--tv", required=True)
+    sc.add_argument("mode", choices=["black", "freeze", "live"])
     args = p.parse_args()
-    {"list": cmd_list, "cast": cmd_cast, "stop": cmd_stop}[args.cmd](args)
+    {"list": cmd_list, "cast": cmd_cast, "stop": cmd_stop, "info": cmd_info, "screen": cmd_screen}[args.cmd](args)
 
 
 if __name__ == "__main__":

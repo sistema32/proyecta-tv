@@ -55,6 +55,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
+            android:ellipsize="end"
+            android:maxWidth="320dp"
+            android:singleLine="true"
             android:textColor="#FFE6E9EC"
             android:textSize="15sp" />
 
@@ -134,6 +137,16 @@
                 android:layout_marginTop="16dp"
                 android:textColor="#FFB4C7D9"
                 android:textSize="14sp" />
+
+            <!-- Short code a computer can type instead of the IP address -->
+            <TextView
+                android:id="@+id/receiver_room_code"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="#FFFFFFFF"
+                android:textSize="18sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- Status panel: "ready", "connecting…", PIN while pairing, or an error -->

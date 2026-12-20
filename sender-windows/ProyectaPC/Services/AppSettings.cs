@@ -15,6 +15,9 @@ public sealed class AppSettings
     public string? SunshinePasswordProtected { get; set; }
     public bool AllowRemoteInput { get; set; }
     public List<string> ManualTvs { get; set; } = new();
+    /// <summary>Where to look for new versions; null uses the project's GitHub releases.</summary>
+    public string? UpdateUrl { get; set; }
+    public DateTime? LastUpdateCheck { get; set; }
 
     private static string Dir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Proyecta");

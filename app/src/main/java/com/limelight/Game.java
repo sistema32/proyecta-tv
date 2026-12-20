@@ -184,13 +184,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     public static final String EXTRA_APP_HDR = "HDR";
     public static final String EXTRA_SERVER_CERT = "ServerCert";
 
-    // Proyecta: lets the receiver home screen end the stream when the sender PC asks to stop
-    private final BroadcastReceiver proyectaStopReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            finish();
-        }
-    };
+    // Proyecta: stop, black/freeze and takeover approval requested by the receiver home screen
+    private com.limelight.proyecta.StreamHooks proyectaHooks;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -222,13 +217,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Inflate the content
         setContentView(R.layout.activity_game);
 
-        IntentFilter proyectaStopFilter = new IntentFilter(com.limelight.proyecta.ReceiverActivity.ACTION_STOP_STREAM);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(proyectaStopReceiver, proyectaStopFilter, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            registerReceiver(proyectaStopReceiver, proyectaStopFilter);
-        }
-
         // Start the spinner
         spinner = SpinnerDialog.displayDialog(this, getResources().getString(R.string.conn_establishing_title),
                 getResources().getString(R.string.conn_establishing_msg), true);
@@ -255,6 +243,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Listen for non-touch events on the game surface
         streamView = findViewById(R.id.surfaceView);
+        proyectaHooks = new com.limelight.proyecta.StreamHooks(this, streamView);
         streamView.setOnGenericMotionListener(this);
         streamView.setOnKeyListener(this);
         streamView.setInputCallbacks(this);
@@ -1078,9 +1067,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     protected void onDestroy() {
         super.onDestroy();
 
-        try {
-            unregisterReceiver(proyectaStopReceiver);
-        } catch (IllegalArgumentException ignored) {}
+        if (proyectaHooks != null) {
+            proyectaHooks.release();
+        }
 
         if (controllerHandler != null) {
             controllerHandler.destroy();

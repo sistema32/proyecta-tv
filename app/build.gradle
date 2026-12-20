@@ -105,8 +105,11 @@ android {
         targetSdk 36
 
         // Proyecta TV 0.1, based on Moonlight 12.2 (versionCode 315)
-        versionName "0.1.0"
-        versionCode = 1
+        // A release tag (v1.2.3) sets PROYECTA_VERSION in CI; versionCode grows with it
+        def proyectaVersion = System.getenv("PROYECTA_VERSION") ?: "0.2.0"
+        def versionParts = proyectaVersion.tokenize('.').collect { it.isInteger() ? it.toInteger() : 0 } + [0, 0, 0]
+        versionName proyectaVersion
+        versionCode = versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
 
         // Generate native debug symbols to allow Google Play to symbolicate our native crashes
         ndk.debugSymbolLevel = 'FULL'
@@ -175,6 +178,20 @@ android {
         }
     }
 
+    // Release signing for Proyecta TV. The keystore is never stored in the repository:
+    // CI decodes it from a secret and passes its path and passwords in these variables.
+    signingConfigs {
+        proyecta {
+            def keystore = System.getenv("PROYECTA_KEYSTORE")
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv("PROYECTA_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("PROYECTA_KEY_ALIAS")
+                keyPassword System.getenv("PROYECTA_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix ".debug"
@@ -186,6 +203,10 @@ android {
             // maintainers ask of derived projects, so no ".unofficial" suffix is needed.
             resValue "string", "app_label", "Proyecta TV"
             resValue "string", "app_label_root", "Proyecta TV (Root)"
+
+            if (System.getenv("PROYECTA_KEYSTORE")) {
+                signingConfig signingConfigs.proyecta
+            }
 
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

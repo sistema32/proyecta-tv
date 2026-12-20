@@ -20,6 +20,19 @@ public class ReceiverAdvertiser {
     private final NsdManager nsdManager;
     private NsdManager.RegistrationListener listener;
 
+    /** What happened to the last registration, for the diagnostics screen. */
+    public enum Status { STOPPED, REGISTERING, REGISTERED, FAILED }
+    private volatile Status status = Status.STOPPED;
+    private volatile String registeredName;
+
+    public Status getStatus() {
+        return status;
+    }
+
+    public String getRegisteredName() {
+        return registeredName;
+    }
+
     public ReceiverAdvertiser(Context context) {
         nsdManager = (NsdManager) context.getApplicationContext().getSystemService(Context.NSD_SERVICE);
     }
@@ -39,6 +52,8 @@ public class ReceiverAdvertiser {
             @Override
             public void onRegistrationFailed(NsdServiceInfo serviceInfo, int errorCode) {
                 LimeLog.warning("mDNS registration failed: " + errorCode);
+                status = Status.FAILED;
+                DiagnosticsLog.event("mDNS: registro fallido (código " + errorCode + ")");
             }
 
             @Override
@@ -49,6 +64,8 @@ public class ReceiverAdvertiser {
             @Override
             public void onServiceRegistered(NsdServiceInfo serviceInfo) {
                 LimeLog.info("mDNS registered as " + serviceInfo.getServiceName());
+                registeredName = serviceInfo.getServiceName();
+                status = Status.REGISTERED;
             }
 
             @Override
@@ -57,11 +74,14 @@ public class ReceiverAdvertiser {
             }
         };
 
+        status = Status.REGISTERING;
         try {
             nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener);
         } catch (RuntimeException e) {
             LimeLog.warning("mDNS registration threw: " + e.getMessage());
             listener = null;
+            status = Status.FAILED;
+            DiagnosticsLog.event("mDNS: " + e.getMessage());
         }
     }
 
@@ -74,5 +94,7 @@ public class ReceiverAdvertiser {
             }
             listener = null;
         }
+        status = Status.STOPPED;
+        registeredName = null;
     }
 }

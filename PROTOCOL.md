@@ -25,8 +25,12 @@ El QR de la TV apunta a `http://<ip>:47900/?k=<clave>`. Es una página HTML sin 
 ## `GET /api/v1/info`
 
 ```json
-{"name": "Sala 3", "id": "6f1c…", "protocol": "1", "state": "idle", "lastError": "…"}
+{"name": "Sala 3", "id": "6f1c…", "protocol": "1", "roomCode": "26-TE", "state": "streaming", "screen": "live"}
 ```
+
+- `roomCode`: el código de sala que muestra la TV (ver más abajo).
+- `screen`: solo durante `streaming`: `live`, `black` o `freeze`.
+- La respuesta depende de quién pregunta: el computador que espera aprobación ve `waiting_approval`, y si lo rechazaron ve `idle` con `lastError` durante un minuto.
 
 `state` puede ser:
 
@@ -36,6 +40,7 @@ El QR de la TV apunta a `http://<ip>:47900/?k=<clave>`. Es una página HTML sin 
 | `connecting` | Contactando al Sunshine del emisor. |
 | `pairing` | La TV muestra un PIN. El emisor busca la solicitud pendiente de la TV en Sunshine (`GET https://localhost:47990/api/pin`) y la aprueba con el PIN (`POST /api/pin` con `pairing_id`, `pin` y `name`). |
 | `streaming` | Mostrando la pantalla de un emisor. |
+| `waiting_approval` | (Solo para el emisor que lo pidió) otro computador se está mostrando y la TV pregunta en pantalla si se reemplaza. |
 
 ## `POST /api/v1/cast`
 
@@ -53,17 +58,54 @@ Cuerpo (todos los campos son opcionales):
 
 Respuestas:
 - `202 {"state":"connecting"}`: aceptada. El emisor debe consultar `/info` hasta llegar a `streaming` o a `idle` (error).
-- `409 {"state":"busy"}`: otro emisor se está conectando o emparejando.
+- `202 {"state":"waiting_approval"}`: la TV pregunta en pantalla (30 s; sin respuesta cuenta como rechazo).
+- `409 {"state":"busy"}`: otro emisor se está conectando, emparejando o esperando aprobación, o la TV no permite reemplazar.
 - `503`: la TV aún está iniciando.
 
-Si la TV ya muestra otro computador, responde `409 busy`, salvo que en la TV se haya activado *Ajustes → Otro computador puede reemplazar la transmisión*. El mismo computador que está transmitiendo siempre puede volver a conectarse.
+Si la TV ya muestra otro computador, depende de *Ajustes → Otro computador quiere transmitir*: **No permitir** (`409`), **Preguntar en la TV** (por defecto; `202 waiting_approval`) o **Permitir siempre**. El mismo computador que está transmitiendo siempre puede volver a conectarse.
 
 ## `POST /api/v1/stop`
 
 Detiene la transmisión. Solo lo acepta desde la IP que está transmitiendo (si no, responde `403`).
+
+## `POST /api/v1/screen`
+
+```json
+{"mode": "black"}
+```
+
+Pone la imagen de la TV en negro (`black`), la congela en el cuadro actual (`freeze`) o vuelve a la imagen en vivo (`live`). La transmisión sigue activa por debajo. Solo lo acepta desde la IP que está transmitiendo (`403` si no; `409` si no hay transmisión).
+
+## `POST /api/v1/config`
+
+Cambia los ajustes de la TV, para configurar muchas salas desde un computador. Todos los campos son opcionales; solo se cambian los presentes:
+
+```json
+{"name": "Sala 3", "quality": "sharp", "audio": "tv", "takeover": "ask",
+ "autostart": true, "screensaver": true, "newAdminPin": "2468",
+ "adminPin": "1357", "sender": "PC de TI"}
+```
+
+- `quality`: `sharp`, `smooth` o `slow_network`. `audio`: `tv` o `pc`. `takeover`: `never`, `ask` o `always`.
+- `newAdminPin`: 4 a 8 números; `""` quita el PIN.
+- Si la TV **tiene** PIN de administrador, `adminPin` debe coincidir (`403` si no; tras 5 intentos fallidos responde `429` durante 5 minutos).
+- Si la TV **no tiene** PIN, alguien debe aceptar el cambio en la TV (pantalla de inicio abierta; la respuesta tarda hasta 60 s). Responde `403` si lo rechazan y `409` si la TV no está en la pantalla de inicio.
+- `200` devuelve los ajustes que quedaron (sin el PIN).
+
+La app de Windows lo usa en *Menú → Configurar una TV* y por línea de comandos:
+
+```
+ProyectaPC.exe --configure-tv <ip|código> proyecta.json [--name "Sala 3"] [--admin-pin 1357]
+```
+
+## Código de sala
+
+La TV muestra un código de 4 caracteres (por ejemplo `26-TE`) que el computador convierte en la IP de la TV. Codifica las dos últimas partes de la IPv4 (16 bits) más 4 bits de verificación, en base 32 con el alfabeto `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`. El computador completa las dos primeras partes con las de su propia IP, así que sirve cuando ambos están en la misma red /16 o menor. Implementado en `RoomCode.java` y `RoomCode.cs`.
 
 ## Seguridad
 
 - El emparejamiento usa el mecanismo de Moonlight y Sunshine: certificados de cliente y servidor fijados, más un PIN que solo se ve en la TV.
 - Entregar el PIN a Sunshine requiere el usuario y la contraseña de la interfaz web de Sunshine de ese computador.
 - El canal de control no está cifrado ni autenticado. Cualquier equipo de la red puede pedir que la TV muestre **su propia** pantalla (que antes debe emparejarse con el PIN), pero no puede hacer que muestre la de otro.
+- Poner en negro, congelar o detener solo lo puede hacer el computador que está transmitiendo.
+- Los ajustes solo cambian con el PIN de administrador o con aprobación en la propia TV.

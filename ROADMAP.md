@@ -1,6 +1,29 @@
 # Plan de mejoras de Proyecta TV
 
-Estado actual (v0.1.0): la TV recibe la pantalla del PC, empareja con PIN, muestra un QR con una página para celulares, y la app de Windows instala y configura Sunshine. **Nada se ha probado todavía en una TV ni un PC reales.**
+Estado actual (v0.2.0): **las fases 0 a 3 están implementadas** (ver «Estado» abajo). **Nada se ha probado todavía en una TV ni un PC reales**; el siguiente paso es la prueba en sala con [docs/PRUEBA.md](docs/PRUEBA.md).
+
+## Estado
+
+| Tarea | Estado |
+|---|---|
+| 0.1 Diagnóstico en la TV | Hecho: *Ajustes → Diagnóstico* |
+| 0.2 Diagnóstico en el PC | Hecho: *Menú → Diagnóstico*, con «Copiar informe» |
+| 0.3 Guía de prueba | Hecho: `docs/PRUEBA.md` |
+| 1.1 Red pública en Windows | Hecho: franja de aviso y botón para cambiarla a privada |
+| 1.2 Firewall | Hecho: reglas limitadas a la red local al configurar Sunshine |
+| 1.3 Código de sala | Hecho (código de 4 caracteres con verificación) |
+| 1.4 Aislamiento de clientes | Hecho: mensajes que distinguen app cerrada, sin ruta y sin respuesta |
+| 2.1 Abrir al encender | Hecho; depende de que la TV permita «Mostrar sobre otras apps» |
+| 2.2 Aprobar en la TV | Hecho: *No permitir / Preguntar en la TV / Permitir siempre* |
+| 2.3 Negro y congelar | Hecho: botones y Ctrl+Alt+B / Ctrl+Alt+F |
+| 2.4 Elegir monitor | Hecho: lista leída del registro de Sunshine |
+| 2.5 Protector de pantalla | Hecho: tras 10 minutos sin uso |
+| 3.1 APK firmado | Listo en CI; **falta que ustedes creen el keystore y lo guarden como secrets** |
+| 3.2 Instalador de Windows | Hecho (Inno Setup, sin permiso de administrador); sin certificado de firma |
+| 3.3 Aviso de actualización | Hecho en el PC; **solo funciona si las versiones se publican en un repositorio público** |
+| 3.4 PIN de administrador | Hecho |
+| 3.5 Configuración masiva | Hecho: *Menú → Configurar una TV*, archivo `proyecta.json` y `--configure-tv` |
+| Extra | Nombre del Wi-Fi arriba en la TV y en el PC |
 
 Las fases van en orden: cada una parte de lo aprendido en la anterior. Las estimaciones son de trabajo de desarrollo; no incluyen el tiempo de prueba en sala.
 

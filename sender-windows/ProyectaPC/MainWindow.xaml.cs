@@ -2,10 +2,12 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -26,6 +28,21 @@ public partial class MainWindow : Window
     private bool _scanning;
     private SunshineStatus _sunshineStatus = SunshineStatus.NotInstalled;
     private CancellationTokenSource? _castCts;
+    private string _screenMode = "live";
+    private NetworkState? _net;
+    private UpdateChecker.Update? _update;
+
+    // Global shortcuts while casting: Ctrl+Alt+B (black) and Ctrl+Alt+F (freeze)
+    private const int HotkeyBlack = 1;
+    private const int HotkeyFreeze = 2;
+    private const uint ModAlt = 0x1, ModControl = 0x2, ModNoRepeat = 0x4000;
+    private const int WmHotkey = 0x0312;
+
+    [DllImport("user32.dll")]
+    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint vk);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
     public MainWindow()
     {
@@ -34,12 +51,27 @@ public partial class MainWindow : Window
         TxtVersion.Text = "v" + (typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.1.0");
         MenuAllowInput.IsChecked = _settings.AllowRemoteInput;
 
+        SourceInitialized += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            RegisterHotKey(handle, HotkeyBlack, ModControl | ModAlt | ModNoRepeat, 0x42); // B
+            RegisterHotKey(handle, HotkeyFreeze, ModControl | ModAlt | ModNoRepeat, 0x46); // F
+            HwndSource.FromHwnd(handle)?.AddHook(WndProc);
+        };
+        Closed += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            UnregisterHotKey(handle, HotkeyBlack);
+            UnregisterHotKey(handle, HotkeyFreeze);
+        };
+
         Loaded += async (_, _) =>
         {
             UpdateFooter();
             RenderTvs();
             await RefreshSunshineAsync();
             await ScanAsync();
+            _ = CheckForUpdateAsync();
             _scanTimer.Tick += async (_, _) =>
             {
                 UpdateFooter();
@@ -93,7 +125,8 @@ public partial class MainWindow : Window
             "2. Conecta este computador a la misma red que la TV.\n\n" +
             "3. Elige la TV en la lista y presiona Transmitir.\n\n" +
             "4. La primera vez, la TV muestra un PIN de 4 dígitos: escríbelo aquí.\n\n" +
-            "Si la TV no aparece, usa \"Agregar TV por IP\" con la dirección que muestra la TV.",
+            "Si la TV no aparece, usa \"Agregar TV\" con el código de sala o la IP que muestra la TV.\n\n" +
+            "Mientras transmites: Ctrl+Alt+B pone la TV en negro y Ctrl+Alt+F congela la imagen.",
             "Cómo usar Proyecta", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
@@ -116,6 +149,142 @@ public partial class MainWindow : Window
     }
 
     private async void MenuSetup_Click(object sender, RoutedEventArgs e) => await SetupSunshineAsync();
+
+    private void MenuConfigureTv_Click(object sender, RoutedEventArgs e) =>
+        new ConfigureTvWindow(this, _selected).ShowDialog();
+
+    private void MenuDiagnostics_Click(object sender, RoutedEventArgs e) =>
+        new DiagnosticsWindow(this, _sunshine, _settings).ShowDialog();
+
+    private async void MenuDisplay_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sunshineStatus != SunshineStatus.Ready)
+        {
+            MessageBox.Show(this, "Primero hay que dejar listo Sunshine.", "Elegir pantalla",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var picker = new DisplayPickerWindow(this, _sunshine);
+        if (picker.ShowDialog() != true || picker.Chosen == null
+            || string.Equals(picker.Chosen, SunshineManager.ConfiguredDisplay(), StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+        TxtSunshine.Text = "Cambiando la pantalla (acepta el permiso de administrador)…";
+        var code = await SunshineManager.RunElevatedAsync("--set-display",
+            picker.Chosen.Length == 0 ? "auto" : picker.Chosen);
+        if (code != 0)
+        {
+            MessageBox.Show(this, "No se pudo cambiar la pantalla. Hace falta aceptar el permiso de administrador.",
+                "Elegir pantalla", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        await Task.Delay(1500);
+        await RefreshSunshineAsync();
+    }
+
+    // ---- Updates ----
+
+    private async Task CheckForUpdateAsync()
+    {
+        var current = typeof(MainWindow).Assembly.GetName().Version ?? new Version(0, 1, 0);
+        _update = await UpdateChecker.CheckAsync(_settings, current);
+        if (_update != null)
+        {
+            BtnUpdate.Content = "Nueva versión " + _update.Version;
+            BtnUpdate.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void Update_Click(object sender, RoutedEventArgs e)
+    {
+        if (_update != null)
+        {
+            Process.Start(new ProcessStartInfo(_update.Url) { UseShellExecute = true });
+        }
+    }
+
+    // ---- Network warnings ----
+
+    private void UpdateNetworkWarning()
+    {
+        if (_net is { Connected: true, Category: NetworkCategory.Public })
+        {
+            TxtNetWarning.Text = $"Windows trata la red «{(_net.Name.Length > 0 ? _net.Name : _net.Label)}» como pública " +
+                                 "y bloquea la búsqueda de TVs. Si es la red de tu colegio u hogar, cámbiala a privada.";
+            BtnNetFix.Visibility = Visibility.Visible;
+            NetWarning.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            NetWarning.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private async void NetFix_Click(object sender, RoutedEventArgs e)
+    {
+        if (_net == null || _net.InterfaceIndex < 0)
+        {
+            return;
+        }
+        BtnNetFix.IsEnabled = false;
+        var code = await SunshineManager.RunElevatedAsync("--set-private", _net.InterfaceIndex.ToString());
+        BtnNetFix.IsEnabled = true;
+        if (code != 0)
+        {
+            MessageBox.Show(this,
+                "No se pudo cambiar el tipo de red. Hace falta aceptar el permiso de administrador; " +
+                "en equipos administrados por el colegio, puede que solo TI pueda cambiarlo.",
+                "Red pública", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        UpdateFooter();
+        await ScanAsync();
+    }
+
+    // ---- Black / freeze ----
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmHotkey && _casting != null)
+        {
+            var id = wParam.ToInt32();
+            _ = ToggleScreenAsync(id == HotkeyBlack ? "black" : "freeze");
+            handled = true;
+        }
+        return IntPtr.Zero;
+    }
+
+    private async void Black_Click(object sender, RoutedEventArgs e) => await ToggleScreenAsync("black");
+
+    private async void Freeze_Click(object sender, RoutedEventArgs e) => await ToggleScreenAsync("freeze");
+
+    /// <summary>Pressing the same button again goes back to the live picture.</summary>
+    private async Task ToggleScreenAsync(string mode)
+    {
+        if (_casting == null)
+        {
+            return;
+        }
+        var target = _screenMode == mode ? "live" : mode;
+        try
+        {
+            var (status, body) = await new ReceiverClient(_casting.Address, _casting.Port).SetScreenAsync(target);
+            if (status == HttpStatusCode.OK)
+            {
+                _screenMode = target;
+            }
+            else
+            {
+                MessageBox.Show(this, body.Message ?? $"La TV respondió con error {(int)status}.", "Proyecta",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            MessageBox.Show(this, ReceiverClient.ExplainFailure(ex, _casting.Name, _casting.Address), "Proyecta",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        UpdateCastButton();
+    }
 
     // ---- Sunshine ----
 
@@ -250,7 +419,9 @@ public partial class MainWindow : Window
             {
                 _selected = _tvs.FirstOrDefault(t => t.Address == _selected.Address) ?? _selected;
             }
-            TxtScan.Text = _tvs.Count == 0 ? "No se encontraron TVs" : $"{_tvs.Count} encontrada(s)";
+            TxtScan.Text = _tvs.Count == 0
+                ? "No se encontraron TVs. Si la TV muestra un código de sala, usa «Agregar TV»."
+                : $"{_tvs.Count} encontrada(s)";
             RenderTvs();
         }
         finally
@@ -317,7 +488,7 @@ public partial class MainWindow : Window
         panel.Children.Add(circle);
         panel.Children.Add(new TextBlock
         {
-            Text = tv?.Name ?? "Agregar TV por IP",
+            Text = tv?.Name ?? "Agregar TV",
             FontSize = 15,
             FontWeight = FontWeights.SemiBold,
             Foreground = Brushes.White,
@@ -326,7 +497,7 @@ public partial class MainWindow : Window
             TextTrimming = TextTrimming.CharacterEllipsis,
             MaxWidth = 160,
         });
-        var detail = tv == null ? "Si no aparece en la lista"
+        var detail = tv == null ? "Con su IP o código de sala"
             : _casting?.Address == tv.Address ? "Transmitiendo" : tv.Address;
         panel.Children.Add(new TextBlock
         {
@@ -359,12 +530,24 @@ public partial class MainWindow : Window
 
     private async void AddTv_Click(object sender, RoutedEventArgs e)
     {
-        var ip = InputDialog.Ask(this, "Agregar TV por IP",
-            "Escribe la dirección IP que aparece en la pantalla de la TV (por ejemplo 192.168.1.50).",
-            v => IPAddress.TryParse(v, out _) ? null : "Esa no es una dirección IP válida.", 45);
+        var text = InputDialog.Ask(this, "Agregar TV",
+            "Escribe el código de sala que aparece en la TV (por ejemplo K7-4F) o su dirección IP (por ejemplo 192.168.1.50).",
+            v => TvConfig.ResolveTarget(v, out var error) == null ? error : null, 45);
+        var ip = text == null ? null : TvConfig.ResolveTarget(text, out _);
         if (ip == null)
         {
             return;
+        }
+        // Tell the user right away if the TV cannot be reached
+        try
+        {
+            await new ReceiverClient(ip).GetInfoAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            MessageBox.Show(this, ReceiverClient.ExplainFailure(ex, "La TV", ip) +
+                                  "\n\nLa TV quedó en la lista; puedes volver a intentarlo cuando esté lista.",
+                "Agregar TV", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         if (!_settings.ManualTvs.Contains(ip))
         {
@@ -384,11 +567,21 @@ public partial class MainWindow : Window
         if (_casting != null)
         {
             TxtCastTitle.Text = "Transmitiendo a " + _casting.Name;
-            TxtCastDetail.Text = "Tu pantalla se ve en la TV";
+            TxtCastDetail.Text = _screenMode switch
+            {
+                "black" => "La TV está en negro",
+                "freeze" => "La imagen de la TV está congelada",
+                _ => "Tu pantalla se ve en la TV",
+            };
+            BtnBlack.Content = _screenMode == "black" ? "Mostrar" : "Pantalla negra";
+            BtnFreeze.Content = _screenMode == "freeze" ? "Reanudar" : "Congelar";
             BtnCast.Visibility = Visibility.Collapsed;
             BtnStop.Visibility = Visibility.Visible;
+            ScreenButtons.Visibility = Visibility.Visible;
             return;
         }
+        _screenMode = "live";
+        ScreenButtons.Visibility = Visibility.Collapsed;
         BtnStop.Visibility = Visibility.Collapsed;
         BtnCast.Visibility = Visibility.Visible;
         if (_busy)
@@ -445,6 +638,7 @@ public partial class MainWindow : Window
             {
                 throw new InvalidOperationException(body.Message ?? $"La TV respondió con error {(int)status}.");
             }
+            _screenMode = "live";
 
             var pinDone = false;
             while (true)
@@ -470,21 +664,28 @@ public partial class MainWindow : Window
                         pinDone = true;
                         await PairAsync(tv, info.Name, ct);
                         break;
+                    case "waiting_approval":
+                        SetProgress("Esperando aprobación", $"Otro computador se está mostrando en {tv.Name}. " +
+                                                            "Quien esté frente a la TV debe aceptar con el control remoto.");
+                        break;
                     default:
                         SetProgress("Conectando con " + tv.Name, "La TV se está conectando a este computador…");
                         break;
                 }
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException ex)
         {
-            MessageBox.Show(this, "La TV tardó demasiado en responder.", "Proyecta",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            // Our 3-minute limit, or a single request that got no answer at all
+            var message = ct.IsCancellationRequested
+                ? "La TV tardó demasiado en responder."
+                : ReceiverClient.ExplainFailure(ex, tv.Name, tv.Address);
+            MessageBox.Show(this, message, "No se pudo transmitir", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
             var message = ex is HttpRequestException
-                ? $"No se pudo contactar a {tv.Name} ({tv.Address}). Revisa que la app Proyecta TV esté abierta y en la misma red."
+                ? ReceiverClient.ExplainFailure(ex, tv.Name, tv.Address)
                 : ex.Message;
             MessageBox.Show(this, message, "No se pudo transmitir", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -568,7 +769,8 @@ public partial class MainWindow : Window
 
     private void UpdateFooter()
     {
-        var (network, ip) = NetInfo.Current();
-        TxtFooter.Text = $"Nombre del equipo: {Environment.MachineName}      Red actual: {network}      IP: {ip}";
+        _net = NetInfo.Current();
+        TxtFooter.Text = $"Nombre del equipo: {Environment.MachineName}      Red: {_net.Label}      IP: {_net.Ip}";
+        UpdateNetworkWarning();
     }
 }

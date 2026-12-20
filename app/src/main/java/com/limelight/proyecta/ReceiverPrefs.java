@@ -8,6 +8,10 @@ import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.WindowManager;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.util.UUID;
 
 /**
@@ -53,6 +57,12 @@ public class ReceiverPrefs {
 
     private static final String KEY_QUALITY = "quality";
     private static final String KEY_ALLOW_TAKEOVER = "allow_takeover";
+    private static final String KEY_TAKEOVER_POLICY = "takeover_policy";
+    private static final String KEY_AUTOSTART = "autostart";
+    private static final String KEY_SCREENSAVER = "screensaver";
+    private static final String KEY_LOCATION_ASKED = "location_asked";
+    private static final String KEY_ADMIN_HASH = "admin_pin_hash";
+    private static final String KEY_ADMIN_SALT = "admin_pin_salt";
 
     public Quality getQuality() {
         try {
@@ -107,13 +117,109 @@ public class ReceiverPrefs {
                 .putBoolean("checkbox_host_audio", !onTv).apply();
     }
 
-    /** Whether a new computer may replace the one currently being shown. Off by default. */
-    public boolean isTakeoverAllowed() {
-        return prefs.getBoolean(KEY_ALLOW_TAKEOVER, false);
+    /** What happens when a second computer asks to cast while another one is being shown. */
+    public enum TakeoverPolicy { NEVER, ASK, ALWAYS }
+
+    public TakeoverPolicy getTakeoverPolicy() {
+        String v = prefs.getString(KEY_TAKEOVER_POLICY, null);
+        if (v == null) {
+            // Older versions had an on/off switch; "off" becomes "ask", which is the new default
+            return prefs.getBoolean(KEY_ALLOW_TAKEOVER, false) ? TakeoverPolicy.ALWAYS : TakeoverPolicy.ASK;
+        }
+        try {
+            return TakeoverPolicy.valueOf(v);
+        } catch (IllegalArgumentException e) {
+            return TakeoverPolicy.ASK;
+        }
     }
 
-    public void setTakeoverAllowed(boolean allowed) {
-        prefs.edit().putBoolean(KEY_ALLOW_TAKEOVER, allowed).apply();
+    public void setTakeoverPolicy(TakeoverPolicy policy) {
+        prefs.edit().putString(KEY_TAKEOVER_POLICY, policy.name()).apply();
+    }
+
+    /** Open Proyecta TV when the TV turns on. */
+    public boolean isAutostart() {
+        return prefs.getBoolean(KEY_AUTOSTART, false);
+    }
+
+    public void setAutostart(boolean on) {
+        prefs.edit().putBoolean(KEY_AUTOSTART, on).apply();
+    }
+
+    /** Dim and move the home screen after a while without use, to protect OLED panels. */
+    public boolean isScreensaverEnabled() {
+        return prefs.getBoolean(KEY_SCREENSAVER, true);
+    }
+
+    public void setScreensaverEnabled(boolean on) {
+        prefs.edit().putBoolean(KEY_SCREENSAVER, on).apply();
+    }
+
+    public boolean wasLocationAsked() {
+        return prefs.getBoolean(KEY_LOCATION_ASKED, false);
+    }
+
+    public void setLocationAsked() {
+        prefs.edit().putBoolean(KEY_LOCATION_ASKED, true).apply();
+    }
+
+    // ---- Administrator PIN (protects settings on the TV and remote configuration) ----
+
+    public boolean hasAdminPin() {
+        return prefs.getString(KEY_ADMIN_HASH, null) != null;
+    }
+
+    /** Sets the administrator PIN, or removes it when pin is null or empty. */
+    public void setAdminPin(String pin) {
+        if (pin == null || pin.isEmpty()) {
+            prefs.edit().remove(KEY_ADMIN_HASH).remove(KEY_ADMIN_SALT).apply();
+            return;
+        }
+        byte[] salt = new byte[16];
+        new SecureRandom().nextBytes(salt);
+        String saltHex = toHex(salt);
+        prefs.edit().putString(KEY_ADMIN_SALT, saltHex).putString(KEY_ADMIN_HASH, hashPin(saltHex, pin)).apply();
+    }
+
+    /** True when there is no administrator PIN, or when pin matches it. */
+    public boolean checkAdminPin(String pin) {
+        String hash = prefs.getString(KEY_ADMIN_HASH, null);
+        if (hash == null) {
+            return true;
+        }
+        if (pin == null) {
+            return false;
+        }
+        String salt = prefs.getString(KEY_ADMIN_SALT, "");
+        return MessageDigest.isEqual(hash.getBytes(StandardCharsets.US_ASCII),
+                hashPin(salt, pin).getBytes(StandardCharsets.US_ASCII));
+    }
+
+    public static boolean isValidAdminPin(String pin) {
+        return pin != null && pin.matches("[0-9]{4,8}");
+    }
+
+    private static String hashPin(String saltHex, String pin) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] data = (saltHex + ":" + pin).getBytes(StandardCharsets.UTF_8);
+            byte[] out = data;
+            // A few thousand rounds so a copied settings file is slow to brute-force
+            for (int i = 0; i < 20000; i++) {
+                out = md.digest(out);
+            }
+            return toHex(out);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String toHex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : bytes) {
+            sb.append(String.format(java.util.Locale.ROOT, "%02x", b));
+        }
+        return sb.toString();
     }
 
     /**

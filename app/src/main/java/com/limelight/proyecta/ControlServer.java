@@ -25,9 +25,11 @@ import java.util.Locale;
  *   GET  /               -> page for phones, opened from the QR code on the TV
  *   GET  /api/v1/status  -> live state for that page; includes the PIN only
  *                           with the current key from the QR code (?k=...)
- *   GET  /api/v1/info  -> receiver name, id and state
- *   POST /api/v1/cast  -> connect back to the requesting PC and show its screen
- *   POST /api/v1/stop  -> stop the current stream
+ *   GET  /api/v1/info    -> receiver name, id and state (as seen by the requesting PC)
+ *   POST /api/v1/cast    -> connect back to the requesting PC and show its screen
+ *   POST /api/v1/stop    -> stop the current stream
+ *   POST /api/v1/screen  -> black out or freeze the TV picture (current sender only)
+ *   POST /api/v1/config  -> change the TV's settings (administrator PIN or approval on the TV)
  *
  * The TV always connects to the IP address the request came from, never to an
  * address taken from the request body, so a sender cannot point the TV at a
@@ -41,11 +43,13 @@ public class ControlServer {
     private static final int SOCKET_TIMEOUT_MS = 5000;
 
     public interface Handler {
-        JSONObject onInfo();
+        JSONObject onInfo(InetAddress sender);
         String onWebPage();
         JSONObject onStatus(String key);
         Response onCast(InetAddress sender, JSONObject request);
         Response onStop(InetAddress sender);
+        Response onScreen(InetAddress sender, JSONObject request);
+        Response onConfig(InetAddress sender, JSONObject request);
     }
 
     public static class Response {
@@ -222,15 +226,23 @@ public class ControlServer {
             } else if (path.equals("/api/v1/status") && method.equals("GET")) {
                 response = new Response(200, handler.onStatus(queryParam(query, "k")));
             } else if (path.equals("/api/v1/info") && method.equals("GET")) {
-                response = new Response(200, handler.onInfo());
+                response = new Response(200, handler.onInfo(sender));
             } else if (path.equals("/api/v1/cast") && method.equals("POST")) {
                 response = handler.onCast(sender, body);
             } else if (path.equals("/api/v1/stop") && method.equals("POST")) {
                 response = handler.onStop(sender);
+            } else if (path.equals("/api/v1/screen") && method.equals("POST")) {
+                response = handler.onScreen(sender, body);
+            } else if (path.equals("/api/v1/config") && method.equals("POST")) {
+                response = handler.onConfig(sender, body);
             } else {
                 response = Response.of(404, "error", "Not found");
             }
             writeResponse(out, response);
+            // The status page polls constantly; leave it out of the log
+            if (!path.equals("/api/v1/status")) {
+                DiagnosticsLog.request(sender.getHostAddress(), method, path, response.status);
+            }
         } catch (IOException e) {
             LimeLog.warning("Control client error: " + e.getMessage());
         } finally {
@@ -309,6 +321,7 @@ public class ControlServer {
             case 404: return "Not Found";
             case 409: return "Conflict";
             case 413: return "Payload Too Large";
+            case 429: return "Too Many Requests";
             case 503: return "Service Unavailable";
             default: return "Status";
         }

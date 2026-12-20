@@ -7,9 +7,25 @@ using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace ProyectaPC.Services;
+
+/// <summary>A screen Sunshine can capture, as listed in its log.</summary>
+public sealed record DisplayInfo(string DeviceId, string FriendlyName, string DisplayName, bool Primary, int Width, int Height)
+{
+    public string Label
+    {
+        get
+        {
+            var name = string.IsNullOrWhiteSpace(FriendlyName) ? DisplayName : FriendlyName;
+            var number = DisplayName.Replace(@"\\.\", "", StringComparison.Ordinal);
+            var size = Width > 0 ? $" · {Width}×{Height}" : "";
+            return $"{name} ({number}){size}{(Primary ? " · principal" : "")}";
+        }
+    }
+}
 
 public enum SunshineStatus
 {
@@ -167,11 +183,12 @@ public sealed class SunshineManager
     /// user, and relaunches this app elevated with --setup to apply them,
     /// because Sunshine's files live under Program Files.
     /// </summary>
-    public async Task<bool> RunSetupElevatedAsync()
+    /// <summary>
+    /// Runs this app again as administrator with the given arguments (see App.OnStartup) and
+    /// returns its exit code, or -1 if the administrator prompt was declined.
+    /// </summary>
+    public static async Task<int> RunElevatedAsync(params string[] args)
     {
-        var user = "proyecta";
-        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-
         var self = Environment.ProcessPath ?? throw new InvalidOperationException("Ruta de la app desconocida");
         var psi = new ProcessStartInfo(self)
         {
@@ -179,27 +196,35 @@ public sealed class SunshineManager
             Verb = "runas",
             WindowStyle = ProcessWindowStyle.Hidden,
         };
-        psi.ArgumentList.Add("--setup");
-        psi.ArgumentList.Add(user);
-        psi.ArgumentList.Add(password);
-        psi.ArgumentList.Add(_settings.AllowRemoteInput ? "input-on" : "input-off");
-
-        Process? proc;
+        foreach (var a in args)
+        {
+            psi.ArgumentList.Add(a);
+        }
         try
         {
-            proc = Process.Start(psi);
+            using var proc = Process.Start(psi);
+            if (proc == null)
+            {
+                return -1;
+            }
+            await proc.WaitForExitAsync();
+            return proc.ExitCode;
         }
         catch (System.ComponentModel.Win32Exception)
         {
             // The user declined the administrator prompt
-            return false;
+            return -1;
         }
-        if (proc == null)
-        {
-            return false;
-        }
-        await proc.WaitForExitAsync();
-        if (proc.ExitCode != 0)
+    }
+
+    public async Task<bool> RunSetupElevatedAsync()
+    {
+        var user = "proyecta";
+        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+
+        var code = await RunElevatedAsync("--setup", user, password,
+            _settings.AllowRemoteInput ? "input-on" : "input-off");
+        if (code != 0)
         {
             return false;
         }
@@ -253,9 +278,247 @@ public sealed class SunshineManager
             ["origin_web_ui_allowed"] = "pc",
         });
 
+        AddFirewallRules(exe);
+
         RunHidden("sc.exe", $"start {ServiceName}", wait: true);
         return 0;
     }
+
+    public const string FirewallRuleSunshine = "Proyecta - Sunshine";
+    public const string FirewallRuleDiscovery = "Proyecta - búsqueda de TVs";
+
+    /// <summary>
+    /// Lets the TVs on the local network reach Sunshine, and lets this app receive the mDNS
+    /// answers it uses to find TVs. Limited to the local subnet. Runs elevated.
+    /// </summary>
+    private static void AddFirewallRules(string sunshineExe)
+    {
+        foreach (var name in new[] { FirewallRuleSunshine, FirewallRuleDiscovery })
+        {
+            RunHidden("netsh.exe", null, wait: true, args: new[] { "advfirewall", "firewall", "delete", "rule", $"name={name}" });
+        }
+        RunHidden("netsh.exe", null, wait: true, args: new[]
+        {
+            "advfirewall", "firewall", "add", "rule", $"name={FirewallRuleSunshine}", "dir=in", "action=allow",
+            $"program={sunshineExe}", "remoteip=localsubnet", "profile=any", "enable=yes",
+        });
+        var self = Environment.ProcessPath;
+        if (self != null)
+        {
+            RunHidden("netsh.exe", null, wait: true, args: new[]
+            {
+                "advfirewall", "firewall", "add", "rule", $"name={FirewallRuleDiscovery}", "dir=in", "action=allow",
+                $"program={self}", "protocol=udp", "localport=5353", "remoteip=localsubnet", "profile=any", "enable=yes",
+            });
+        }
+    }
+
+    /// <summary>True if Proyecta's firewall rule for Sunshine exists.</summary>
+    public static bool FirewallRulePresent()
+    {
+        var (code, _) = RunCapture("netsh.exe", "advfirewall", "firewall", "show", "rule", $"name={FirewallRuleSunshine}");
+        return code == 0;
+    }
+
+    /// <summary>Runs elevated: makes Windows treat the network on this adapter as private.</summary>
+    public static int SetNetworkPrivate(int interfaceIndex)
+    {
+        var (code, _) = RunCapture("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+            $"Set-NetConnectionProfile -InterfaceIndex {interfaceIndex} -NetworkCategory Private");
+        return code;
+    }
+
+    /// <summary>Runs elevated: chooses the screen Sunshine shows ("" for the main one) and restarts it.</summary>
+    public static int SetDisplay(string deviceId)
+    {
+        var config = ConfigFile();
+        if (config == null)
+        {
+            return 2;
+        }
+        RunHidden("sc.exe", $"stop {ServiceName}", wait: true);
+        WaitForServiceState("STOPPED", TimeSpan.FromSeconds(15));
+        UpdateConfig(config, new Dictionary<string, string> { ["output_name"] = deviceId });
+        RunHidden("sc.exe", $"start {ServiceName}", wait: true);
+        return 0;
+    }
+
+    /// <summary>The screen chosen in sunshine.conf, or "" for Sunshine's default.</summary>
+    public static string ConfiguredDisplay()
+    {
+        var config = ConfigFile();
+        if (config == null || !File.Exists(config))
+        {
+            return "";
+        }
+        try
+        {
+            foreach (var line in File.ReadAllLines(config))
+            {
+                var eq = line.IndexOf('=');
+                if (eq > 0 && !line.TrimStart().StartsWith('#')
+                    && line[..eq].Trim().Equals("output_name", StringComparison.OrdinalIgnoreCase))
+                {
+                    return line[(eq + 1)..].Trim();
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+        return "";
+    }
+
+    /// <summary>
+    /// Lists the screens Sunshine can show. Sunshine writes them to its log when it starts
+    /// ("Currently available display devices:" followed by JSON); only active screens are returned.
+    /// </summary>
+    public async Task<List<DisplayInfo>> GetDisplaysAsync(CancellationToken ct = default)
+    {
+        using var http = CreateApiClient();
+        var log = await http.GetStringAsync(ApiBase + "/api/logs", ct);
+        return ParseDisplays(log);
+    }
+
+    internal static List<DisplayInfo> ParseDisplays(string log)
+    {
+        var result = new List<DisplayInfo>();
+        var marker = log.LastIndexOf("Currently available display devices:", StringComparison.Ordinal);
+        if (marker < 0)
+        {
+            return result;
+        }
+        var start = log.IndexOf('[', marker);
+        var end = MatchingBracket(log, start);
+        if (start < 0 || end < 0)
+        {
+            return result;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(log[start..(end + 1)]);
+            foreach (var d in doc.RootElement.EnumerateArray())
+            {
+                if (!d.TryGetProperty("info", out var info) || info.ValueKind != JsonValueKind.Object)
+                {
+                    continue; // not active
+                }
+                int w = 0, h = 0;
+                if (info.TryGetProperty("resolution", out var res))
+                {
+                    w = res.TryGetProperty("width", out var wv) ? wv.GetInt32() : 0;
+                    h = res.TryGetProperty("height", out var hv) ? hv.GetInt32() : 0;
+                }
+                var primary = info.TryGetProperty("primary", out var p) && p.ValueKind == JsonValueKind.True;
+                result.Add(new DisplayInfo(
+                    d.GetProperty("device_id").GetString() ?? "",
+                    d.TryGetProperty("friendly_name", out var fn) ? fn.GetString() ?? "" : "",
+                    d.TryGetProperty("display_name", out var dn) ? dn.GetString() ?? "" : "",
+                    primary, w, h));
+            }
+        }
+        catch (Exception)
+        {
+            // Unexpected log format: no list
+        }
+        return result;
+    }
+
+    private static int MatchingBracket(string s, int start)
+    {
+        if (start < 0)
+        {
+            return -1;
+        }
+        var depth = 0;
+        var inString = false;
+        for (var i = start; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (inString)
+            {
+                if (c == '\\')
+                {
+                    i++;
+                }
+                else if (c == '"')
+                {
+                    inString = false;
+                }
+                continue;
+            }
+            if (c == '"')
+            {
+                inString = true;
+            }
+            else if (c == '[')
+            {
+                depth++;
+            }
+            else if (c == ']' && --depth == 0)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// <summary>The Sunshine service state as sc.exe reports it (RUNNING, STOPPED…), or null if missing.</summary>
+    public static string? ServiceState()
+    {
+        var (code, output) = RunCapture("sc.exe", "query", ServiceName);
+        if (code != 0)
+        {
+            return null;
+        }
+        foreach (var line in output.Split('\n'))
+        {
+            var t = line.Trim();
+            if (t.StartsWith("STATE", StringComparison.OrdinalIgnoreCase))
+            {
+                return t.Split(' ', StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
+            }
+        }
+        return null;
+    }
+
+    private static (int Code, string Output) RunCapture(string file, params string[] args)
+    {
+        var psi = new ProcessStartInfo(file)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (var a in args)
+        {
+            psi.ArgumentList.Add(a);
+        }
+        try
+        {
+            using var p = Process.Start(psi);
+            if (p == null)
+            {
+                return (-1, "");
+            }
+            var output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(30_000);
+            return (p.HasExited ? p.ExitCode : -1, output);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return (-1, "");
+        }
+    }
+
+    /// <summary>True if something is listening on Sunshine's streaming port on this computer.</summary>
+    public static Task<bool> IsStreamingPortOpenAsync() => IsPortOpenAsync(StreamHttpPort);
+
+    public static Task<bool> IsLocalPortOpenAsync(int port) => IsPortOpenAsync(port);
 
     /// <summary>Sets "key = value" lines in sunshine.conf, keeping every other line as it is.</summary>
     internal static void UpdateConfig(string path, IReadOnlyDictionary<string, string> values)

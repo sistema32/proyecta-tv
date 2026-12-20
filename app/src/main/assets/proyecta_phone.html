@@ -82,10 +82,12 @@ footer{margin-top:16px;text-align:center;font-size:12.5px;color:#7A848E}
   $('pinTitle').textContent = t.web_pin_title;
   $('stepsTitle').textContent = t.web_steps_title;
   $('liveText').textContent = t.web_live;
-  $('address').textContent = fmt(t.web_address, location.host);
 
   function render(st) {
     var name = st.name || '';
+    var foot = fmt(t.web_address, location.host);
+    if (st.code) foot += '  ·  ' + fmt(t.web_code, st.code);
+    $('address').textContent = foot;
     document.title = fmt(t.web_page_title, name);
     $('name').textContent = name;
 

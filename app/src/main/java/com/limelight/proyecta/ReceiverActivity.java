@@ -20,6 +20,15 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.Toast;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.EditText;
@@ -62,6 +71,9 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.Collections;
 import java.util.List;
 
@@ -71,7 +83,13 @@ import java.util.List;
  * the first time (showing a PIN on the TV), and then opens the stream.
  */
 public class ReceiverActivity extends Activity implements ControlServer.Handler {
-    public static final String ACTION_STOP_STREAM = "com.limelight.proyecta.STOP_STREAM";
+    public static final String ACTION_STOP_STREAM = StreamHooks.ACTION_STOP;
+
+    private static final long SCREENSAVER_DELAY_MS = 10 * 60 * 1000;
+    private static final long SCREENSAVER_MOVE_MS = 30 * 1000;
+    private static final long ADMIN_UNLOCK_MS = 5 * 60 * 1000;
+    private static final long REJECTION_MEMORY_MS = 60 * 1000;
+    private static final int REQUEST_LOCATION = 1;
 
     private static final String[] DESKTOP_APP_NAMES = {"Desktop", "Escritorio"};
 
@@ -89,6 +107,14 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private TextView ipPortView;
     private View networkIcon;
     private TextView heroSubView;
+    private TextView roomCodeView;
+    private String roomCode;
+    private FrameLayout screensaver;
+    private LinearLayout screensaverCard;
+    private TextView screensaverName;
+    private TextView screensaverDetail;
+    private final Random random = new Random();
+    private long adminUnlockedUntil;
     private View qrFrame;
     private ImageView qrView;
     private String qrContent;
@@ -114,6 +140,30 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private String lastError;
     private String currentSender;
     private String currentPin;
+    private String screenMode = StreamHooks.MODE_LIVE;
+
+    // A second computer waiting for the person at the TV to accept it
+    private String pendingHost;
+    private long pendingRequestId;
+    private Boolean approvalResult;
+    private String rejectedHost;
+    private long rejectedAt;
+
+    // Remote configuration without an administrator PIN is approved on screen
+    private int adminFailures;
+    private long adminLockedUntil;
+
+    private final BroadcastReceiver takeoverResultReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            synchronized (stateLock) {
+                if (intent.getLongExtra(StreamHooks.EXTRA_REQUEST_ID, -1) == pendingRequestId) {
+                    approvalResult = intent.getBooleanExtra(StreamHooks.EXTRA_ACCEPTED, false);
+                    stateLock.notifyAll();
+                }
+            }
+        }
+    };
     private volatile boolean resumed;
 
     private ComputerManagerService.ComputerManagerBinder managerBinder;
@@ -160,6 +210,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         heroSubView = findViewById(R.id.receiver_hero_sub);
         qrFrame = findViewById(R.id.receiver_qr_frame);
         qrView = findViewById(R.id.receiver_qr);
+        roomCodeView = findViewById(R.id.receiver_room_code);
+        buildScreensaver();
         ((TextView) findViewById(R.id.receiver_version)).setText("v" + BuildConfig.VERSION_NAME);
 
         View castTile = findViewById(R.id.tile_cast);
@@ -171,10 +223,11 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 showCastHelpDialog();
             }
         });
-        setupTile(findViewById(R.id.tile_devices), v -> showDevicesDialog());
-        setupTile(findViewById(R.id.tile_quality), v -> showQualityDialog());
-        setupTile(findViewById(R.id.tile_rename), v -> showRenameDialog());
-        setupTile(findViewById(R.id.tile_settings), v -> showSettingsDialog());
+        // With an administrator PIN, everything but casting asks for it first
+        setupTile(findViewById(R.id.tile_devices), v -> requireAdmin(this::showDevicesDialog));
+        setupTile(findViewById(R.id.tile_quality), v -> requireAdmin(this::showQualityDialog));
+        setupTile(findViewById(R.id.tile_rename), v -> requireAdmin(this::showRenameDialog));
+        setupTile(findViewById(R.id.tile_settings), v -> requireAdmin(this::showSettingsDialog));
 
         bindService(new Intent(this, ComputerManagerService.class), serviceConnection,
                 BIND_AUTO_CREATE);
@@ -194,6 +247,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         showIdle();
         castTile.requestFocus();
         registerNetworkListener();
+        StreamHooks.register(this, takeoverResultReceiver, new IntentFilter(StreamHooks.ACTION_TAKEOVER_RESULT));
+        maybeAskLocationPermission();
     }
 
     @Override
@@ -201,12 +256,14 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         super.onResume();
         resumed = true;
         refreshAddress();
+        resetScreensaverTimer();
 
         // Coming back to the foreground while "streaming" means the stream ended
         synchronized (stateLock) {
             if (state == State.STREAMING) {
                 state = State.IDLE;
                 streamingHost = null;
+                screenMode = StreamHooks.MODE_LIVE;
                 stateLock.notifyAll();
             }
             if (state == State.IDLE) {
@@ -218,12 +275,31 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     @Override
     protected void onPause() {
         resumed = false;
+        mainHandler.removeCallbacks(screensaverStart);
+        hideScreensaver();
         super.onPause();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        // Any button wakes the screen saver without doing anything else
+        if (screensaver != null && screensaver.getVisibility() == View.VISIBLE) {
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                hideScreensaver();
+                resetScreensaverTimer();
+            }
+            return true;
+        }
+        resetScreensaverTimer();
+        return super.dispatchKeyEvent(event);
     }
 
     @Override
     protected void onDestroy() {
         unregisterNetworkListener();
+        try {
+            unregisterReceiver(takeoverResultReceiver);
+        } catch (IllegalArgumentException ignored) {}
         mainHandler.removeCallbacksAndMessages(null);
         if (advertiser != null) {
             advertiser.stop();
@@ -240,16 +316,33 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     // ---- ControlServer.Handler (called on network threads) ----
 
     @Override
-    public JSONObject onInfo() {
+    public JSONObject onInfo(InetAddress sender) {
         JSONObject o = new JSONObject();
+        String host = sender.getHostAddress();
         try {
             o.put("name", receiverPrefs.getName());
             o.put("id", receiverPrefs.getReceiverId());
             o.put("protocol", ReceiverAdvertiser.PROTOCOL_VERSION);
+            if (roomCode != null) {
+                o.put("roomCode", roomCode);
+            }
             synchronized (stateLock) {
-                o.put("state", state.name().toLowerCase(java.util.Locale.ROOT));
-                if (lastError != null) {
-                    o.put("lastError", lastError);
+                if (host.equals(pendingHost)) {
+                    // As seen by the computer that is waiting for approval
+                    o.put("state", "waiting_approval");
+                } else if (host.equals(rejectedHost)
+                        && System.currentTimeMillis() - rejectedAt < REJECTION_MEMORY_MS
+                        && !host.equals(streamingHost)) {
+                    o.put("state", "idle");
+                    o.put("lastError", getString(R.string.receiver_error_rejected));
+                } else {
+                    o.put("state", state.name().toLowerCase(java.util.Locale.ROOT));
+                    if (lastError != null) {
+                        o.put("lastError", lastError);
+                    }
+                    if (state == State.STREAMING) {
+                        o.put("screen", screenMode);
+                    }
                 }
             }
         } catch (JSONException ignored) {}
@@ -261,6 +354,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         JSONObject o = new JSONObject();
         try {
             o.put("name", receiverPrefs.getName());
+            if (roomCode != null) {
+                o.put("code", roomCode);
+            }
             synchronized (stateLock) {
                 o.put("state", state.name().toLowerCase(java.util.Locale.ROOT));
                 if (lastError != null && state == State.IDLE) {
@@ -282,7 +378,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             "web_state_pairing", "web_state_streaming", "web_state_error", "web_state_offline",
             "web_detail_idle", "web_detail_connecting", "web_detail_pairing", "web_detail_streaming",
             "web_detail_offline", "web_pin_title", "web_pin_hint", "web_pin_rescan",
-            "web_steps_title", "web_step1", "web_step2", "web_step3", "web_step4", "web_address",
+            "web_steps_title", "web_step1", "web_step2", "web_step3", "web_step4", "web_address", "web_code",
     };
     private static final int[] WEB_STRING_IDS = {
             R.string.web_page_title, R.string.web_live, R.string.web_state_idle, R.string.web_state_connecting,
@@ -290,6 +386,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             R.string.web_detail_idle, R.string.web_detail_connecting, R.string.web_detail_pairing, R.string.web_detail_streaming,
             R.string.web_detail_offline, R.string.web_pin_title, R.string.web_pin_hint, R.string.web_pin_rescan,
             R.string.web_steps_title, R.string.web_step1, R.string.web_step2, R.string.web_step3, R.string.web_step4, R.string.web_address,
+            R.string.web_code,
     };
 
     /** The phone page opened from the QR code: a self-contained page that polls /api/v1/status. */
@@ -375,10 +472,30 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             if (state == State.CONNECTING || state == State.PAIRING) {
                 return ControlServer.Response.of(409, "busy", "Another sender is connecting");
             }
+            if (pendingHost != null) {
+                return ControlServer.Response.of(409, "busy", getString(R.string.receiver_busy_pending));
+            }
             takeOver = state == State.STREAMING;
-            if (takeOver && !receiverPrefs.isTakeoverAllowed()
-                    && !host.equals(streamingHost)) {
-                return ControlServer.Response.of(409, "busy", getString(R.string.receiver_status_busy));
+            if (takeOver && !host.equals(streamingHost)) {
+                switch (receiverPrefs.getTakeoverPolicy()) {
+                    case NEVER:
+                        return ControlServer.Response.of(409, "busy", getString(R.string.receiver_status_busy));
+                    case ASK:
+                        pendingHost = host;
+                        pendingRequestId = System.nanoTime();
+                        approvalResult = null;
+                        rejectedHost = null;
+                        final long requestId = pendingRequestId;
+                        new Thread(() -> awaitApproval(requestId, host, httpPort, appName, senderName),
+                                "ProyectaApproval").start();
+                        return ControlServer.Response.of(202, "waiting_approval", null);
+                    case ALWAYS:
+                    default:
+                        break;
+                }
+            }
+            if (host.equals(rejectedHost)) {
+                rejectedHost = null;
             }
             state = State.CONNECTING;
             lastError = null;
@@ -398,6 +515,45 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         return ControlServer.Response.of(202, "connecting", null);
     }
 
+    /** Asks on the stream screen whether a second computer may take over, then casts or rejects. */
+    private void awaitApproval(long requestId, String host, int httpPort, String appName, String senderName) {
+        Intent ask = new Intent(StreamHooks.ACTION_ASK_TAKEOVER);
+        ask.setPackage(getPackageName());
+        ask.putExtra(StreamHooks.EXTRA_SENDER, senderName);
+        ask.putExtra(StreamHooks.EXTRA_REQUEST_ID, requestId);
+        sendBroadcast(ask);
+
+        boolean takeOver;
+        synchronized (stateLock) {
+            long deadline = System.currentTimeMillis() + StreamHooks.APPROVAL_TIMEOUT_MS + 3000;
+            while (approvalResult == null && System.currentTimeMillis() < deadline) {
+                try {
+                    stateLock.wait(500);
+                } catch (InterruptedException e) {
+                    break;
+                }
+            }
+            boolean accepted = Boolean.TRUE.equals(approvalResult);
+            pendingHost = null;
+            approvalResult = null;
+            // Something else may have happened meanwhile (the stream ended, or another cast began)
+            if (!accepted || state == State.CONNECTING || state == State.PAIRING) {
+                rejectedHost = host;
+                rejectedAt = System.currentTimeMillis();
+                DiagnosticsLog.event("Solicitud de " + senderName + " rechazada en la TV");
+                return;
+            }
+            takeOver = state == State.STREAMING;
+            state = State.CONNECTING;
+            lastError = null;
+            currentSender = senderName;
+        }
+        if (takeOver) {
+            stopStreamAndWait();
+        }
+        runCast(host, httpPort, appName, senderName);
+    }
+
     @Override
     public ControlServer.Response onStop(InetAddress sender) {
         synchronized (stateLock) {
@@ -411,6 +567,169 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         }
         stopStreamAndWait();
         return ControlServer.Response.of(200, "idle", null);
+    }
+
+    @Override
+    public ControlServer.Response onScreen(InetAddress sender, JSONObject request) {
+        String mode = request.optString("mode", "");
+        if (!mode.equals(StreamHooks.MODE_LIVE) && !mode.equals(StreamHooks.MODE_BLACK)
+                && !mode.equals(StreamHooks.MODE_FREEZE)) {
+            return ControlServer.Response.of(400, "error", "mode must be live, black or freeze");
+        }
+        synchronized (stateLock) {
+            if (state != State.STREAMING) {
+                return ControlServer.Response.of(409, state.name().toLowerCase(java.util.Locale.ROOT), "Not streaming");
+            }
+            if (streamingHost != null && !streamingHost.equals(sender.getHostAddress())) {
+                return ControlServer.Response.of(403, "error", "Only the current sender can change the screen");
+            }
+            screenMode = mode;
+        }
+        Intent intent = new Intent(StreamHooks.ACTION_SCREEN);
+        intent.setPackage(getPackageName());
+        intent.putExtra(StreamHooks.EXTRA_MODE, mode);
+        sendBroadcast(intent);
+
+        JSONObject o = new JSONObject();
+        try {
+            o.put("state", "streaming");
+            o.put("screen", mode);
+        } catch (JSONException ignored) {}
+        return new ControlServer.Response(200, o);
+    }
+
+    /**
+     * Changes the TV's settings from a computer (for setting up many rooms).
+     * With an administrator PIN the request must carry it; without one, the
+     * person at the TV approves the change on screen.
+     */
+    @Override
+    public ControlServer.Response onConfig(InetAddress sender, JSONObject request) {
+        final RemoteConfig config;
+        try {
+            config = RemoteConfig.parse(request);
+        } catch (IllegalArgumentException e) {
+            return ControlServer.Response.of(400, "error", e.getMessage());
+        }
+
+        if (receiverPrefs.hasAdminPin()) {
+            synchronized (stateLock) {
+                if (System.currentTimeMillis() < adminLockedUntil) {
+                    return ControlServer.Response.of(429, "error", getString(R.string.admin_locked));
+                }
+                if (!receiverPrefs.checkAdminPin(request.optString("adminPin", null))) {
+                    if (++adminFailures >= 5) {
+                        adminFailures = 0;
+                        adminLockedUntil = System.currentTimeMillis() + 5 * 60 * 1000;
+                    }
+                    DiagnosticsLog.event("Configuración remota con PIN incorrecto desde " + sender.getHostAddress());
+                    return ControlServer.Response.of(403, "error", getString(R.string.admin_wrong_remote));
+                }
+                adminFailures = 0;
+            }
+        } else {
+            synchronized (stateLock) {
+                if (!resumed || state != State.IDLE) {
+                    return ControlServer.Response.of(409, "busy", getString(R.string.config_needs_home));
+                }
+            }
+            String senderName = request.optString("sender", sender.getHostAddress());
+            if (!askOnScreen(getString(R.string.config_ask_title),
+                    getString(R.string.config_ask_message, senderName, config.describe(this)),
+                    getString(R.string.config_accept), getString(R.string.config_reject))) {
+                return ControlServer.Response.of(403, "error", getString(R.string.config_rejected));
+            }
+        }
+
+        final CountDownLatch applied = new CountDownLatch(1);
+        runOnUiThread(() -> {
+            applyConfig(config);
+            applied.countDown();
+        });
+        try {
+            applied.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {}
+        DiagnosticsLog.event("Configuración cambiada desde " + sender.getHostAddress());
+
+        JSONObject o = currentConfigJson();
+        try {
+            o.put("state", "ok");
+        } catch (JSONException ignored) {}
+        return new ControlServer.Response(200, o);
+    }
+
+    private void applyConfig(RemoteConfig config) {
+        if (config.name != null) {
+            receiverPrefs.setName(config.name);
+            updateName(config.name);
+            if (controlServer != null) {
+                advertiser.start(config.name, receiverPrefs.getReceiverId(), controlServer.getPort());
+            }
+        }
+        if (config.quality != null) {
+            receiverPrefs.setQuality(config.quality);
+        }
+        if (config.audioOnTv != null) {
+            receiverPrefs.setAudioOnTv(config.audioOnTv);
+        }
+        if (config.takeover != null) {
+            receiverPrefs.setTakeoverPolicy(config.takeover);
+        }
+        if (config.autostart != null) {
+            receiverPrefs.setAutostart(config.autostart);
+        }
+        if (config.screensaver != null) {
+            receiverPrefs.setScreensaverEnabled(config.screensaver);
+            resetScreensaverTimer();
+        }
+        if (config.newAdminPin != null) {
+            receiverPrefs.setAdminPin(config.newAdminPin);
+        }
+    }
+
+    private JSONObject currentConfigJson() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("name", receiverPrefs.getName());
+            o.put("quality", receiverPrefs.getQuality().name().toLowerCase(java.util.Locale.ROOT));
+            o.put("audio", receiverPrefs.isAudioOnTv() ? "tv" : "pc");
+            o.put("takeover", receiverPrefs.getTakeoverPolicy().name().toLowerCase(java.util.Locale.ROOT));
+            o.put("autostart", receiverPrefs.isAutostart());
+            o.put("screensaver", receiverPrefs.isScreensaverEnabled());
+            o.put("adminPin", receiverPrefs.hasAdminPin());
+        } catch (JSONException ignored) {}
+        return o;
+    }
+
+    /** Shows a yes/no question on the TV and waits up to a minute for the answer. Not on the main thread. */
+    private boolean askOnScreen(final String title, final String message, final String yes, final String no) {
+        final CountDownLatch answered = new CountDownLatch(1);
+        final boolean[] accepted = {false};
+        final AlertDialog[] dialog = new AlertDialog[1];
+        runOnUiThread(() -> {
+            hideScreensaver();
+            dialog[0] = new AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setMessage(message)
+                    .setPositiveButton(yes, (d, w) -> accepted[0] = true)
+                    .setNegativeButton(no, null)
+                    .setOnDismissListener(d -> answered.countDown())
+                    .show();
+            dialog[0].getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
+        });
+        try {
+            if (!answered.await(60, TimeUnit.SECONDS)) {
+                runOnUiThread(() -> {
+                    if (dialog[0] != null) {
+                        dialog[0].dismiss();
+                    }
+                });
+                return false;
+            }
+        } catch (InterruptedException e) {
+            return false;
+        }
+        return accepted[0];
     }
 
     // ---- Cast flow (worker thread) ----
@@ -478,6 +797,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             synchronized (stateLock) {
                 state = State.STREAMING;
                 streamingHost = host;
+                screenMode = StreamHooks.MODE_LIVE;
             }
             runOnUiThread(new Runnable() {
                 @Override
@@ -563,6 +883,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             if (state == State.STREAMING) {
                 state = State.IDLE;
                 streamingHost = null;
+                screenMode = StreamHooks.MODE_LIVE;
             }
         }
     }
@@ -572,6 +893,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private void finishWithError(final String message) {
         synchronized (stateLock) {
             lastError = message;
+            DiagnosticsLog.event(message);
             state = State.IDLE;
             streamingHost = null;
             currentPin = null;
@@ -600,6 +922,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                // Something happened: show the home screen again
+                hideScreensaver();
+                resetScreensaverTimer();
                 statusTitleView.setText(title);
                 statusTitleView.setTextColor(isError ? 0xFFFFB4A9 : 0xFFFFFFFF);
                 statusView.setText(detail);
@@ -616,6 +941,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private void updateName(String name) {
         nameView.setText(name);
         heroSubView.setText(getString(R.string.receiver_hero_sub, name));
+        if (screensaverName != null) {
+            screensaverName.setText(name);
+        }
     }
 
     /** Tiles grow slightly when focused so it is obvious where the remote is. */
@@ -639,15 +967,20 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         addressShown = true;
 
         int port = controlServer != null ? controlServer.getPort() : ControlServer.DEFAULT_PORT;
+        roomCode = RoomCode.fromIpv4(ip);
         if (ip == null) {
             addressView.setText(R.string.receiver_no_network);
             networkIcon.setAlpha(0.35f);
             ipPortView.setText(R.string.receiver_no_network_hint);
+            roomCodeView.setVisibility(View.GONE);
         } else {
-            addressView.setText(getString(isEthernet() ? R.string.net_ethernet : R.string.net_wifi));
+            addressView.setText(networkLabel());
             networkIcon.setAlpha(1f);
             ipPortView.setText(getString(R.string.receiver_ip_port, ip, port));
+            roomCodeView.setText(getString(R.string.receiver_room_code, roomCode));
+            roomCodeView.setVisibility(View.VISIBLE);
         }
+        updateScreensaverText();
         updateQr();
 
         if (changed) {
@@ -831,7 +1164,11 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         String[] items = {
                 getString(R.string.settings_quality, qualityLabel),
                 getString(R.string.settings_audio, getString(receiverPrefs.isAudioOnTv() ? R.string.audio_tv : R.string.audio_pc)),
-                getString(R.string.settings_takeover, getString(receiverPrefs.isTakeoverAllowed() ? R.string.takeover_yes : R.string.takeover_no)),
+                getString(R.string.settings_takeover, takeoverLabel(receiverPrefs.getTakeoverPolicy())),
+                getString(R.string.settings_autostart, autostartLabel()),
+                getString(R.string.settings_screensaver, getString(receiverPrefs.isScreensaverEnabled() ? R.string.value_on : R.string.value_off)),
+                getString(R.string.settings_admin_pin, getString(receiverPrefs.hasAdminPin() ? R.string.value_on : R.string.value_off)),
+                getString(R.string.settings_diagnostics),
                 getString(R.string.settings_image_advanced),
                 getString(R.string.receiver_advanced),
         };
@@ -847,16 +1184,57 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                             showSettingsDialog();
                             break;
                         case 2:
-                            receiverPrefs.setTakeoverAllowed(!receiverPrefs.isTakeoverAllowed());
-                            showSettingsDialog();
+                            showTakeoverDialog();
                             break;
                         case 3:
-                            startActivity(new Intent(ReceiverActivity.this, StreamSettings.class));
+                            toggleAutostart();
                             break;
                         case 4:
+                            receiverPrefs.setScreensaverEnabled(!receiverPrefs.isScreensaverEnabled());
+                            resetScreensaverTimer();
+                            showSettingsDialog();
+                            break;
+                        case 5:
+                            showAdminPinDialog();
+                            break;
+                        case 6:
+                            showDiagnosticsDialog();
+                            break;
+                        case 7:
+                            startActivity(new Intent(ReceiverActivity.this, StreamSettings.class));
+                            break;
+                        case 8:
                             startActivity(new Intent(ReceiverActivity.this, PcView.class));
                             break;
                     }
+                })
+                .show();
+    }
+
+    private String takeoverLabel(ReceiverPrefs.TakeoverPolicy policy) {
+        switch (policy) {
+            case NEVER:
+                return getString(R.string.takeover_never);
+            case ALWAYS:
+                return getString(R.string.takeover_always);
+            case ASK:
+            default:
+                return getString(R.string.takeover_ask);
+        }
+    }
+
+    private void showTakeoverDialog() {
+        final ReceiverPrefs.TakeoverPolicy[] values = ReceiverPrefs.TakeoverPolicy.values();
+        String[] labels = new String[values.length];
+        for (int i = 0; i < values.length; i++) {
+            labels[i] = takeoverLabel(values[i]);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.takeover_ask_title)
+                .setSingleChoiceItems(labels, receiverPrefs.getTakeoverPolicy().ordinal(), (dialog, which) -> {
+                    receiverPrefs.setTakeoverPolicy(values[which]);
+                    dialog.dismiss();
+                    showSettingsDialog();
                 })
                 .show();
     }
@@ -934,5 +1312,295 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    // ---- Network name ----
+
+    /** "Cable", the Wi-Fi network name, or "Wi-Fi" when Android does not share the name. */
+    private String networkLabel() {
+        if (isEthernet()) {
+            return getString(R.string.net_ethernet);
+        }
+        String ssid = NetworkNames.wifiName(this);
+        return ssid != null ? ssid : getString(R.string.net_wifi);
+    }
+
+    /** The Wi-Fi name needs the location permission; explain why before Android asks. */
+    private void maybeAskLocationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || receiverPrefs.wasLocationAsked()
+                || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || isEthernet()) {
+            return;
+        }
+        receiverPrefs.setLocationAsked();
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.location_title)
+                .setMessage(R.string.location_message)
+                .setPositiveButton(R.string.location_continue, (d, w) -> requestPermissions(new String[]{
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION}, REQUEST_LOCATION))
+                .setNegativeButton(R.string.location_skip, null)
+                .show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_LOCATION) {
+            refreshAddress();
+        }
+    }
+
+    // ---- Screen saver ----
+
+    private final Runnable screensaverStart = this::showScreensaver;
+
+    private final Runnable screensaverMove = new Runnable() {
+        @Override
+        public void run() {
+            if (screensaver.getVisibility() != View.VISIBLE) {
+                return;
+            }
+            int maxX = Math.max(0, screensaver.getWidth() - screensaverCard.getWidth());
+            int maxY = Math.max(0, screensaver.getHeight() - screensaverCard.getHeight());
+            screensaverCard.animate()
+                    .x(maxX == 0 ? 0 : random.nextInt(maxX))
+                    .y(maxY == 0 ? 0 : random.nextInt(maxY))
+                    .setDuration(2000)
+                    .start();
+            mainHandler.postDelayed(this, SCREENSAVER_MOVE_MS);
+        }
+    };
+
+    private void buildScreensaver() {
+        float d = getResources().getDisplayMetrics().density;
+        screensaver = new FrameLayout(this);
+        screensaver.setBackgroundColor(0xFF000000);
+        screensaver.setVisibility(View.GONE);
+
+        screensaverCard = new LinearLayout(this);
+        screensaverCard.setOrientation(LinearLayout.VERTICAL);
+        screensaverCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        int pad = Math.round(24 * d);
+        screensaverCard.setPadding(pad, pad, pad, pad);
+
+        screensaverName = new TextView(this);
+        screensaverName.setTextColor(0xFFB8C0C8);
+        screensaverName.setTextSize(28);
+        screensaverName.setTypeface(screensaverName.getTypeface(), android.graphics.Typeface.BOLD);
+        screensaverCard.addView(screensaverName);
+
+        screensaverDetail = new TextView(this);
+        screensaverDetail.setTextColor(0xFF6B7580);
+        screensaverDetail.setTextSize(16);
+        screensaverDetail.setGravity(Gravity.CENTER_HORIZONTAL);
+        screensaverCard.addView(screensaverDetail);
+
+        screensaver.addView(screensaverCard, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addContentView(screensaver, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void updateScreensaverText() {
+        if (screensaverDetail == null) {
+            return;
+        }
+        String detail = getString(R.string.screensaver_hint);
+        if (roomCode != null) {
+            detail = getString(R.string.receiver_room_code, roomCode) + "\n" + detail;
+        }
+        screensaverDetail.setText(detail);
+    }
+
+    /** Restarts the countdown to the screen saver. Main thread only. */
+    private void resetScreensaverTimer() {
+        mainHandler.removeCallbacks(screensaverStart);
+        if (resumed && receiverPrefs.isScreensaverEnabled()) {
+            mainHandler.postDelayed(screensaverStart, SCREENSAVER_DELAY_MS);
+        }
+    }
+
+    private void showScreensaver() {
+        synchronized (stateLock) {
+            if (!resumed || state != State.IDLE) {
+                return;
+            }
+        }
+        screensaverName.setText(receiverPrefs.getName());
+        updateScreensaverText();
+        screensaver.setVisibility(View.VISIBLE);
+        screensaver.bringToFront();
+        mainHandler.removeCallbacks(screensaverMove);
+        mainHandler.post(screensaverMove);
+    }
+
+    private void hideScreensaver() {
+        if (screensaver == null) {
+            return;
+        }
+        mainHandler.removeCallbacks(screensaverMove);
+        screensaver.setVisibility(View.GONE);
+    }
+
+    // ---- Administrator PIN ----
+
+    /** Runs the action right away, or after the administrator PIN when one is set. */
+    private void requireAdmin(final Runnable action) {
+        if (!receiverPrefs.hasAdminPin() || System.currentTimeMillis() < adminUnlockedUntil) {
+            action.run();
+            return;
+        }
+        final EditText input = pinInput();
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.admin_enter_title)
+                .setView(input)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    if (receiverPrefs.checkAdminPin(input.getText().toString().trim())) {
+                        adminUnlockedUntil = System.currentTimeMillis() + ADMIN_UNLOCK_MS;
+                        action.run();
+                    } else {
+                        Toast.makeText(this, R.string.admin_wrong, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private EditText pinInput() {
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        input.setMaxLines(1);
+        return input;
+    }
+
+    private void showAdminPinDialog() {
+        if (!receiverPrefs.hasAdminPin()) {
+            askNewAdminPin();
+            return;
+        }
+        String[] items = {getString(R.string.admin_change), getString(R.string.admin_remove)};
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.admin_enter_title)
+                .setItems(items, (d, which) -> {
+                    if (which == 0) {
+                        askNewAdminPin();
+                    } else {
+                        receiverPrefs.setAdminPin(null);
+                        showSettingsDialog();
+                    }
+                })
+                .show();
+    }
+
+    private void askNewAdminPin() {
+        final EditText input = pinInput();
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.admin_set_title)
+                .setMessage(R.string.admin_set_hint)
+                .setView(input)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    String pin = input.getText().toString().trim();
+                    if (ReceiverPrefs.isValidAdminPin(pin)) {
+                        receiverPrefs.setAdminPin(pin);
+                        adminUnlockedUntil = System.currentTimeMillis() + ADMIN_UNLOCK_MS;
+                        showSettingsDialog();
+                    } else {
+                        Toast.makeText(this, R.string.admin_invalid, Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    // ---- Autostart ----
+
+    private void toggleAutostart() {
+        boolean on = !receiverPrefs.isAutostart();
+        receiverPrefs.setAutostart(on);
+        if (on && !BootReceiver.canStartFromBackground(this)) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+                return;
+            } catch (android.content.ActivityNotFoundException e) {
+                // Many TVs leave this screen out: explain the alternative
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.autostart_permission_title)
+                        .setMessage(getString(R.string.autostart_permission_message, getPackageName()))
+                        .setPositiveButton(android.R.string.ok, (d, w) -> showSettingsDialog())
+                        .show();
+                return;
+            }
+        }
+        showSettingsDialog();
+    }
+
+    private String autostartLabel() {
+        if (!receiverPrefs.isAutostart()) {
+            return getString(R.string.value_off);
+        }
+        return getString(BootReceiver.canStartFromBackground(this) ? R.string.value_on : R.string.value_on_needs_permission);
+    }
+
+    // ---- Diagnostics ----
+
+    private void showDiagnosticsDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.diagnostics_title)
+                .setMessage(diagnosticsText())
+                .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton(R.string.diagnostics_refresh, (d, w) -> {
+                    refreshAddress();
+                    showDiagnosticsDialog();
+                })
+                .show();
+    }
+
+    private String diagnosticsText() {
+        int port = controlServer != null ? controlServer.getPort() : ControlServer.DEFAULT_PORT;
+        String mdns;
+        switch (advertiser.getStatus()) {
+            case REGISTERED:
+                mdns = getString(R.string.diag_mdns_registered, advertiser.getRegisteredName());
+                break;
+            case REGISTERING:
+                mdns = getString(R.string.diag_mdns_registering);
+                break;
+            case FAILED:
+                mdns = getString(R.string.diag_mdns_failed);
+                break;
+            default:
+                mdns = getString(R.string.diag_mdns_stopped);
+                break;
+        }
+        String stateName;
+        synchronized (stateLock) {
+            stateName = state.name().toLowerCase(java.util.Locale.ROOT);
+        }
+        StringBuilder sb = new StringBuilder();
+        line(sb, R.string.diag_name, receiverPrefs.getName());
+        line(sb, R.string.diag_network, currentIp == null ? getString(R.string.receiver_no_network) : networkLabel());
+        line(sb, R.string.diag_ip, (currentIp != null ? currentIp : "-") + " : " + port);
+        line(sb, R.string.diag_code, roomCode != null ? roomCode : "-");
+        line(sb, R.string.diag_server, getString(controlServer != null ? R.string.diag_running : R.string.diag_stopped));
+        line(sb, R.string.diag_mdns, mdns);
+        line(sb, R.string.diag_state, stateName);
+        line(sb, R.string.diag_autostart, autostartLabel());
+        String last = DiagnosticsLog.lastEvent();
+        line(sb, R.string.diag_last_event, last != null ? last : getString(R.string.diag_none));
+        sb.append('\n').append(getString(R.string.diag_requests)).append(":\n");
+        List<String> entries = DiagnosticsLog.entries();
+        if (entries.isEmpty()) {
+            sb.append(getString(R.string.diag_none));
+        }
+        for (String e : entries) {
+            sb.append(e).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private void line(StringBuilder sb, int label, String value) {
+        sb.append(getString(label)).append(": ").append(value).append('\n');
     }
 }
