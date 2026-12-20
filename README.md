@@ -31,7 +31,7 @@ El detalle del protocolo está en [PROTOCOL.md](PROTOCOL.md).
 
 ## Diferencias con Moonlight
 
-- La pantalla de inicio es una pantalla de "lista para recibir": código QR, nombre de la TV, pasos para conectarse y estado de la red. Al escanear el QR, el celular abre una página servida por la propia TV con las instrucciones. La interfaz original de Moonlight queda disponible como **Modo avanzado**.
+- La pantalla de inicio funciona como un lanzador de TV: arriba la red y el nombre de la TV; un banner con el código QR, la IP y el estado (o el PIN durante el emparejamiento); y fichas grandes para el control remoto: *Transmitir desde PC*, *Equipos conectados* (lista de computadores emparejados, con opción de olvidarlos), *Calidad de imagen*, *Cambiar nombre* y *Ajustes*. Al escanear el QR, el celular abre una página servida por la propia TV con las instrucciones. La interfaz original de Moonlight queda en *Ajustes → Modo avanzado*.
 - **Ajustes** simples: calidad de imagen (Texto nítido, Video fluido o Red lenta), dónde suena el audio (TV o computador) y si otro computador puede reemplazar la transmisión en curso (desactivado por defecto).
 - La conexión se inicia desde el computador, no desde la TV.
 - En el primer inicio se aplican ajustes para texto nítido: resolución nativa de la TV, bitrate de 20 Mbps (40 Mbps en 4K), ritmo de cuadros equilibrado, audio en la TV, sin controles en pantalla y sin avisos sobre la conexión.

@@ -1,233 +1,268 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Proyecta TV receiver home screen, designed for 960x540dp (1080p TV) and controlled with a D-pad -->
+<!-- Proyecta TV receiver home screen, designed for 960x540dp (1080p TV) and a D-pad remote -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FF101418"
+    android:background="#FF0E1217"
     android:orientation="vertical"
-    android:paddingStart="48dp"
-    android:paddingTop="32dp"
-    android:paddingEnd="48dp"
-    android:paddingBottom="32dp">
+    android:paddingStart="36dp"
+    android:paddingTop="24dp"
+    android:paddingEnd="36dp"
+    android:paddingBottom="28dp">
 
-    <!-- Top bar: app name and network status -->
+    <!-- Top bar: logo and app name, network and TV name -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="40dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
+        <ImageView
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/proyecta_logo_bg"
+            android:importantForAccessibility="no"
+            android:padding="7dp"
+            android:src="@drawable/proyecta_ic_cast" />
+
         <TextView
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_marginStart="12dp"
             android:text="Proyecta TV"
             android:textColor="#FFFFFFFF"
-            android:textSize="20sp"
+            android:textSize="22sp"
             android:textStyle="bold" />
 
-        <View
-            android:id="@+id/receiver_network_dot"
-            android:layout_width="10dp"
-            android:layout_height="10dp"
-            android:layout_marginEnd="10dp"
-            android:background="@drawable/proyecta_status_dot" />
+        <TextView
+            android:id="@+id/receiver_version"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:textColor="#FF7D8894"
+            android:textSize="12sp" />
+
+        <ImageView
+            android:id="@+id/receiver_network_icon"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/proyecta_ic_wifi" />
 
         <TextView
             android:id="@+id/receiver_address"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#FF9AA4AE"
-            android:textSize="16sp" />
+            android:layout_marginStart="8dp"
+            android:textColor="#FFE6E9EC"
+            android:textSize="15sp" />
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginStart="32dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/proyecta_ic_tv" />
+
+        <TextView
+            android:id="@+id/receiver_name"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:ellipsize="end"
+            android:maxWidth="220dp"
+            android:maxLines="1"
+            android:textColor="#FFE6E9EC"
+            android:textSize="15sp" />
     </LinearLayout>
 
-    <!-- Main area -->
+    <!-- Banner: QR code, how to connect, and live status / PIN -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_marginTop="16dp"
+        android:layout_weight="1.15"
+        android:background="@drawable/proyecta_hero_bg"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:padding="24dp">
 
-        <!-- Left card: QR code and TV name -->
-        <LinearLayout
-            android:layout_width="300dp"
+        <FrameLayout
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/proyecta_card"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:padding="28dp">
+            android:background="@drawable/proyecta_qr_bg"
+            android:padding="10dp">
 
-            <FrameLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/proyecta_qr_bg"
-                android:padding="12dp">
+            <ImageView
+                android:id="@+id/receiver_qr"
+                android:layout_width="140dp"
+                android:layout_height="140dp"
+                android:contentDescription="@string/receiver_qr_title"
+                android:scaleType="fitCenter" />
+        </FrameLayout>
 
-                <ImageView
-                    android:id="@+id/receiver_qr"
-                    android:layout_width="180dp"
-                    android:layout_height="180dp"
-                    android:contentDescription="@string/receiver_qr_hint"
-                    android:scaleType="fitCenter" />
-            </FrameLayout>
-
-            <TextView
-                android:id="@+id/receiver_name"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:ellipsize="end"
-                android:gravity="center"
-                android:maxLines="2"
-                android:textColor="#FFFFFFFF"
-                android:textSize="30sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:gravity="center"
-                android:text="@string/receiver_qr_hint"
-                android:textColor="#FF9AA4AE"
-                android:textSize="14sp" />
-        </LinearLayout>
-
-        <!-- Right side: instructions, or the PIN while pairing -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="56dp"
+            android:layout_marginStart="24dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
             <TextView
-                android:id="@+id/receiver_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/receiver_title"
+                android:text="@string/receiver_qr_title"
                 android:textColor="#FFFFFFFF"
-                android:textSize="28sp"
+                android:textSize="26sp"
                 android:textStyle="bold" />
 
-            <LinearLayout
-                android:id="@+id/receiver_steps"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="28dp"
-                android:orientation="vertical">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        style="@style/ProyectaStepNumber"
-                        android:text="1" />
-
-                    <TextView
-                        style="@style/ProyectaStepText"
-                        android:text="@string/receiver_step1" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="20dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        style="@style/ProyectaStepNumber"
-                        android:text="2" />
-
-                    <TextView
-                        style="@style/ProyectaStepText"
-                        android:text="@string/receiver_step2" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="20dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        style="@style/ProyectaStepNumber"
-                        android:text="3" />
-
-                    <TextView
-                        android:id="@+id/receiver_step3"
-                        style="@style/ProyectaStepText" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/receiver_pin_panel"
+            <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="28dp"
-                android:orientation="vertical"
-                android:visibility="gone">
+                android:layout_marginTop="8dp"
+                android:text="@string/receiver_qr_hint"
+                android:textColor="#FFD6E4F0"
+                android:textSize="16sp" />
 
-                <TextView
-                    android:id="@+id/receiver_pin_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textColor="#FFE6E9EC"
-                    android:textSize="20sp" />
+            <TextView
+                android:id="@+id/receiver_ip_port"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:textColor="#FFB4C7D9"
+                android:textSize="14sp" />
+        </LinearLayout>
 
-                <TextView
-                    android:id="@+id/receiver_pin"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="20dp"
-                    android:background="@drawable/proyecta_pin_bg"
-                    android:letterSpacing="0.3"
-                    android:paddingStart="36dp"
-                    android:paddingTop="12dp"
-                    android:paddingEnd="24dp"
-                    android:paddingBottom="12dp"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="64sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+        <!-- Status panel: "ready", "connecting…", PIN while pairing, or an error -->
+        <LinearLayout
+            android:layout_width="260dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="16dp"
+            android:background="@drawable/proyecta_status_panel"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:id="@+id/receiver_status_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textColor="#FFFFFFFF"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/receiver_pin"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/proyecta_pin_bg"
+                android:letterSpacing="0.3"
+                android:paddingStart="24dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="4dp"
+                android:textColor="#FFFFFFFF"
+                android:textSize="44sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/receiver_status"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="28dp"
-                android:textColor="#FF9AA4AE"
-                android:textSize="17sp" />
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:maxLines="4"
+                android:textColor="#FFD6E4F0"
+                android:textSize="14sp" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Bottom bar: actions reachable with the remote -->
+    <!-- Tiles, navigable with the remote -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_marginTop="16dp"
+        android:layout_weight="1"
         android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/receiver_rename"
-            style="@style/ProyectaButton"
-            android:layout_marginEnd="16dp"
-            android:text="@string/receiver_rename" />
+        <LinearLayout
+            android:id="@+id/tile_cast"
+            style="@style/ProyectaBigTile">
 
-        <Button
-            android:id="@+id/receiver_settings"
-            style="@style/ProyectaButton"
-            android:layout_marginEnd="16dp"
-            android:text="@string/receiver_settings" />
+            <ImageView
+                style="@style/ProyectaTileIcon"
+                android:background="@drawable/proyecta_tile_circle_blue"
+                android:src="@drawable/proyecta_ic_cast" />
 
-        <Button
-            android:id="@+id/receiver_advanced"
-            style="@style/ProyectaButton"
-            android:text="@string/receiver_advanced" />
+            <TextView
+                style="@style/ProyectaTileLabel"
+                android:text="@string/tile_cast" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/tile_devices"
+            style="@style/ProyectaBigTile">
+
+            <ImageView
+                style="@style/ProyectaTileIcon"
+                android:background="@drawable/proyecta_tile_circle_green"
+                android:src="@drawable/proyecta_ic_devices" />
+
+            <TextView
+                style="@style/ProyectaTileLabel"
+                android:text="@string/tile_devices" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/tile_quality"
+            style="@style/ProyectaBigTile">
+
+            <ImageView
+                style="@style/ProyectaTileIcon"
+                android:background="@drawable/proyecta_tile_circle_orange"
+                android:src="@drawable/proyecta_ic_tune" />
+
+            <TextView
+                style="@style/ProyectaTileLabel"
+                android:text="@string/tile_quality" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/tile_rename"
+                style="@style/ProyectaSmallTile"
+                android:layout_marginBottom="12dp">
+
+                <ImageView
+                    style="@style/ProyectaSmallTileIcon"
+                    android:src="@drawable/proyecta_ic_edit" />
+
+                <TextView
+                    style="@style/ProyectaSmallTileLabel"
+                    android:text="@string/receiver_rename" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/tile_settings"
+                style="@style/ProyectaSmallTile">
+
+                <ImageView
+                    style="@style/ProyectaSmallTileIcon"
+                    android:src="@drawable/ic_settings" />
+
+                <TextView
+                    style="@style/ProyectaSmallTileLabel"
+                    android:text="@string/receiver_settings" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

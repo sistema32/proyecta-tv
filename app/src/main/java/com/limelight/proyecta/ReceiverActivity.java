@@ -4,15 +4,19 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.Context;
 import android.content.ServiceConnection;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -20,7 +24,9 @@ import android.widget.TextView;
 import com.limelight.LimeLog;
 import com.limelight.PcView;
 import com.limelight.R;
+import com.limelight.BuildConfig;
 import com.limelight.binding.PlatformBinding;
+import com.limelight.computers.ComputerDatabaseManager;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
@@ -67,11 +73,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private TextView addressView;
     private TextView statusView;
     private TextView pinView;
-    private TextView pinLabelView;
-    private TextView step3View;
-    private View stepsView;
-    private View pinPanel;
-    private View networkDot;
+    private TextView statusTitleView;
+    private TextView ipPortView;
+    private ImageView networkIcon;
     private ImageView qrView;
     private String qrContent;
 
@@ -119,35 +123,18 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         addressView = findViewById(R.id.receiver_address);
         statusView = findViewById(R.id.receiver_status);
         pinView = findViewById(R.id.receiver_pin);
-        pinLabelView = findViewById(R.id.receiver_pin_label);
-        step3View = findViewById(R.id.receiver_step3);
-        stepsView = findViewById(R.id.receiver_steps);
-        pinPanel = findViewById(R.id.receiver_pin_panel);
-        networkDot = findViewById(R.id.receiver_network_dot);
+        statusTitleView = findViewById(R.id.receiver_status_title);
+        ipPortView = findViewById(R.id.receiver_ip_port);
+        networkIcon = findViewById(R.id.receiver_network_icon);
         qrView = findViewById(R.id.receiver_qr);
+        ((TextView) findViewById(R.id.receiver_version)).setText("v" + BuildConfig.VERSION_NAME);
 
-        Button renameButton = findViewById(R.id.receiver_rename);
-        Button settingsButton = findViewById(R.id.receiver_settings);
-        Button advancedButton = findViewById(R.id.receiver_advanced);
-
-        renameButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showRenameDialog();
-            }
-        });
-        settingsButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showSettingsDialog();
-            }
-        });
-        advancedButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(ReceiverActivity.this, PcView.class));
-            }
-        });
+        View castTile = findViewById(R.id.tile_cast);
+        setupTile(castTile, v -> showCastHelpDialog());
+        setupTile(findViewById(R.id.tile_devices), v -> showDevicesDialog());
+        setupTile(findViewById(R.id.tile_quality), v -> showQualityDialog());
+        setupTile(findViewById(R.id.tile_rename), v -> showRenameDialog());
+        setupTile(findViewById(R.id.tile_settings), v -> showSettingsDialog());
 
         bindService(new Intent(this, ComputerManagerService.class), serviceConnection,
                 BIND_AUTO_CREATE);
@@ -165,7 +152,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         updateName(receiverPrefs.getName());
         refreshAddress();
         showIdle();
-        renameButton.requestFocus();
+        castTile.requestFocus();
     }
 
     @Override
@@ -318,7 +305,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private void runCast(String host, int httpPort, String appName, String senderName) {
         String failure;
         try {
-            showStatus(getString(R.string.receiver_status_connecting, senderName), null);
+            showConnecting(getString(R.string.receiver_status_connecting, senderName));
 
             ComputerDetails pc = addOrRefresh(host, httpPort);
             if (pc == null) {
@@ -335,7 +322,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                     state = State.PAIRING;
                 }
                 String pin = PairingManager.generatePinString();
-                showStatus(getString(R.string.receiver_status_pairing, senderName), pin);
+                showPairing(getString(R.string.receiver_status_pairing, senderName), pin);
 
                 PairingManager pm = http.getPairingManager();
                 PairingManager.PairState result = pm.pair(serverInfo, pin);
@@ -373,8 +360,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    pinPanel.setVisibility(View.GONE);
-                    stepsView.setVisibility(View.VISIBLE);
+                    pinView.setVisibility(View.GONE);
                     startActivity(intent);
                 }
             });
@@ -467,34 +453,34 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             state = State.IDLE;
             streamingHost = null;
         }
-        showStatus(message, null, true);
+        showStatus(getString(R.string.status_error), message, null, true);
     }
 
     private void showIdle() {
-        showStatus(getString(R.string.receiver_status_idle), null, false);
+        showStatus(getString(R.string.status_ready), getString(R.string.receiver_status_idle), null, false);
     }
 
-    private void showStatus(final String status, final String pin) {
-        showStatus(status, pin, false);
+    private void showConnecting(String detail) {
+        showStatus(getString(R.string.status_connecting), detail, null, false);
     }
 
-    /** With a PIN the instructions are replaced by the PIN panel; otherwise the steps are shown. */
-    private void showStatus(final String status, final String pin, final boolean isError) {
+    private void showPairing(String detail, String pin) {
+        showStatus(getString(R.string.status_pairing), detail, pin, false);
+    }
+
+    /** Updates the status panel on the banner: a title, a detail line and, while pairing, the PIN. */
+    private void showStatus(final String title, final String detail, final String pin, final boolean isError) {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                statusTitleView.setText(title);
+                statusTitleView.setTextColor(isError ? 0xFFFFB4A9 : 0xFFFFFFFF);
+                statusView.setText(detail);
                 if (pin != null) {
-                    pinLabelView.setText(status);
                     pinView.setText(pin);
-                    pinPanel.setVisibility(View.VISIBLE);
-                    stepsView.setVisibility(View.GONE);
-                    statusView.setVisibility(View.GONE);
+                    pinView.setVisibility(View.VISIBLE);
                 } else {
-                    pinPanel.setVisibility(View.GONE);
-                    stepsView.setVisibility(View.VISIBLE);
-                    statusView.setVisibility(View.VISIBLE);
-                    statusView.setText(status);
-                    statusView.setTextColor(isError ? 0xFFFF8A80 : 0xFF9AA4AE);
+                    pinView.setVisibility(View.GONE);
                 }
             }
         });
@@ -502,25 +488,49 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
 
     private void updateName(String name) {
         nameView.setText(name);
-        step3View.setText(getString(R.string.receiver_step3, name));
+    }
+
+    /** Tiles grow slightly when focused so it is obvious where the remote is. */
+    private static void setupTile(View tile, View.OnClickListener listener) {
+        tile.setOnClickListener(listener);
+        tile.setOnFocusChangeListener((v, hasFocus) -> {
+            float scale = hasFocus ? 1.05f : 1f;
+            v.animate().scaleX(scale).scaleY(scale).setDuration(120).start();
+        });
     }
 
     private void refreshAddress() {
         String ip = localIpv4Address();
+        int port = controlServer != null ? controlServer.getPort() : ControlServer.DEFAULT_PORT;
         if (ip == null) {
             addressView.setText(R.string.receiver_no_network);
-            networkDot.setVisibility(View.INVISIBLE);
+            networkIcon.setAlpha(0.35f);
+            ipPortView.setText("");
             qrContent = null;
             qrView.setImageDrawable(null);
         } else {
-            int port = controlServer != null ? controlServer.getPort() : ControlServer.DEFAULT_PORT;
-            addressView.setText(getString(R.string.receiver_address, ip + ":" + port));
-            networkDot.setVisibility(View.VISIBLE);
+            addressView.setText(getString(isEthernet() ? R.string.net_ethernet : R.string.net_wifi));
+            networkIcon.setAlpha(1f);
+            ipPortView.setText(getString(R.string.receiver_ip_port, ip, port));
             String content = "http://" + ip + ":" + port + "/";
             if (!content.equals(qrContent)) {
                 qrContent = content;
                 qrView.setImageBitmap(createQr(content, 360));
             }
+        }
+    }
+
+    private boolean isEthernet() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return false;
+        }
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network active = cm.getActiveNetwork();
+            NetworkCapabilities caps = active != null ? cm.getNetworkCapabilities(active) : null;
+            return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 
@@ -593,6 +603,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 getString(R.string.settings_audio, getString(receiverPrefs.isAudioOnTv() ? R.string.audio_tv : R.string.audio_pc)),
                 getString(R.string.settings_takeover, getString(receiverPrefs.isTakeoverAllowed() ? R.string.takeover_yes : R.string.takeover_no)),
                 getString(R.string.settings_image_advanced),
+                getString(R.string.receiver_advanced),
         };
         new AlertDialog.Builder(this)
                 .setTitle(R.string.settings_title)
@@ -612,6 +623,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                         case 3:
                             startActivity(new Intent(ReceiverActivity.this, StreamSettings.class));
                             break;
+                        case 4:
+                            startActivity(new Intent(ReceiverActivity.this, PcView.class));
+                            break;
                     }
                 })
                 .show();
@@ -625,12 +639,70 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 getString(R.string.quality_slow_network),
         };
         new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.settings_quality, "").replace(":", "").trim())
+                .setTitle(R.string.tile_quality)
                 .setSingleChoiceItems(labels, receiverPrefs.getQuality().ordinal(), (dialog, which) -> {
                     receiverPrefs.setQuality(values[which]);
                     dialog.dismiss();
-                    showSettingsDialog();
                 })
+                .show();
+    }
+
+    private void showCastHelpDialog() {
+        String name = receiverPrefs.getName();
+        String message = "1.  " + getString(R.string.receiver_step1) + "\n\n" +
+                "2.  " + getString(R.string.receiver_step2) + "\n\n" +
+                "3.  " + getString(R.string.receiver_step3, name);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.cast_help_title)
+                .setMessage(message)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
+    /** Lists the computers paired with this TV and lets the user forget one. */
+    private void showDevicesDialog() {
+        final List<ComputerDetails> computers;
+        ComputerDatabaseManager db = new ComputerDatabaseManager(this);
+        try {
+            computers = db.getAllComputers();
+        } finally {
+            db.close();
+        }
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(R.string.devices_title)
+                .setPositiveButton(android.R.string.ok, null);
+        if (computers.isEmpty()) {
+            builder.setMessage(R.string.devices_empty);
+        } else {
+            String[] names = new String[computers.size()];
+            for (int i = 0; i < names.length; i++) {
+                ComputerDetails c = computers.get(i);
+                String address = c.manualAddress != null ? c.manualAddress.address
+                        : c.localAddress != null ? c.localAddress.address : "";
+                names[i] = address.isEmpty() ? c.name : c.name + "  (" + address + ")";
+            }
+            builder.setItems(names, (dialog, which) -> confirmForget(computers.get(which)));
+        }
+        builder.show();
+    }
+
+    private void confirmForget(final ComputerDetails computer) {
+        new AlertDialog.Builder(this)
+                .setMessage(getString(R.string.devices_forget, computer.name))
+                .setPositiveButton(R.string.devices_forget_button, (dialog, which) -> {
+                    if (managerBinder != null) {
+                        managerBinder.removeComputer(computer);
+                    } else {
+                        ComputerDatabaseManager db = new ComputerDatabaseManager(this);
+                        try {
+                            db.deleteComputer(computer);
+                        } finally {
+                            db.close();
+                        }
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 }

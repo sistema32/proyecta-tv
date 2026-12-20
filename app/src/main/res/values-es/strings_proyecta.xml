@@ -4,7 +4,7 @@
     <string name="receiver_step1">Conecta tu computador a la misma red Wi-Fi que esta TV.</string>
     <string name="receiver_step2">Abre Proyecta en el computador (necesita Sunshine instalado).</string>
     <string name="receiver_step3">Elige «%1$s» en la lista y presiona Transmitir.</string>
-    <string name="receiver_qr_hint">Escanea con el celular para ver cómo conectarte</string>
+    <string name="receiver_qr_hint">Ábrelo con la cámara del celular para ver cómo conectar tu computador.</string>
     <string name="receiver_status_idle">Esperando un computador…</string>
     <string name="receiver_status_connecting">Conectando con %1$s…</string>
     <string name="receiver_status_pairing">Primera vez con %1$s. Escribe este PIN en el computador:</string>
@@ -41,4 +41,20 @@
     <string name="web_step3">Elige «%1$s» y presiona Transmitir. La primera vez, escribe el PIN que aparece en la TV.</string>
     <string name="web_address">Dirección de la TV: %1$s</string>
     <string name="web_state">Estado: %1$s</string>
+    <string name="receiver_qr_title">Escanea el código QR</string>
+    <string name="receiver_ip_port">IP: %1$s     Puerto: %2$d</string>
+    <string name="tile_cast">Transmitir desde PC</string>
+    <string name="tile_devices">Equipos conectados</string>
+    <string name="tile_quality">Calidad de imagen</string>
+    <string name="status_ready">Lista para recibir</string>
+    <string name="status_connecting">Conectando…</string>
+    <string name="status_pairing">Emparejando</string>
+    <string name="status_error">No se pudo conectar</string>
+    <string name="net_wifi">Wi-Fi</string>
+    <string name="net_ethernet">Cable</string>
+    <string name="cast_help_title">Transmitir desde un computador</string>
+    <string name="devices_title">Equipos conectados</string>
+    <string name="devices_empty">Todavía no se ha conectado ningún computador a esta TV.</string>
+    <string name="devices_forget">¿Olvidar %1$s? La próxima vez tendrá que usar el PIN de nuevo.</string>
+    <string name="devices_forget_button">Olvidar</string>
 </resources>

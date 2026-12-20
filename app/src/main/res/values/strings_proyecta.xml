@@ -4,7 +4,7 @@
     <string name="receiver_step1">Connect your computer to the same Wi-Fi network as this TV.</string>
     <string name="receiver_step2">Open Proyecta on your computer (Sunshine must be installed).</string>
     <string name="receiver_step3">Choose “%1$s” in the list and press Cast.</string>
-    <string name="receiver_qr_hint">Scan with your phone to see how to connect</string>
+    <string name="receiver_qr_hint">Open your phone camera and scan it to see how to connect your computer.</string>
     <string name="receiver_status_idle">Waiting for a computer…</string>
     <string name="receiver_status_connecting">Connecting to %1$s…</string>
     <string name="receiver_status_pairing">First time with %1$s. Type this PIN on the computer:</string>
@@ -41,4 +41,20 @@
     <string name="web_step3">Choose “%1$s” and press Cast. The first time, type the PIN shown on the TV.</string>
     <string name="web_address">TV address: %1$s</string>
     <string name="web_state">Status: %1$s</string>
+    <string name="receiver_qr_title">Scan the QR code</string>
+    <string name="receiver_ip_port">IP: %1$s     Port: %2$d</string>
+    <string name="tile_cast">Cast from PC</string>
+    <string name="tile_devices">Connected computers</string>
+    <string name="tile_quality">Picture quality</string>
+    <string name="status_ready">Ready to receive</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_pairing">Pairing</string>
+    <string name="status_error">Could not connect</string>
+    <string name="net_wifi">Wi-Fi</string>
+    <string name="net_ethernet">Cable</string>
+    <string name="cast_help_title">Cast from a computer</string>
+    <string name="devices_title">Connected computers</string>
+    <string name="devices_empty">No computer has connected to this TV yet.</string>
+    <string name="devices_forget">Forget %1$s? It will need the PIN again next time.</string>
+    <string name="devices_forget_button">Forget</string>
 </resources>
