@@ -40,6 +40,7 @@ public partial class MainWindow : Window
     private const int HotkeyBlack = 1;
     private const int HotkeyFreeze = 2;
     private const int HotkeyOverlay = 3;
+    private const int HotkeyWhiteboard = 4;
     private const uint ModAlt = 0x1, ModControl = 0x2, ModNoRepeat = 0x4000;
     private const int WmHotkey = 0x0312;
 
@@ -67,6 +68,7 @@ public partial class MainWindow : Window
             RegisterHotKey(handle, HotkeyBlack, ModControl | ModAlt | ModNoRepeat, 0x42); // B
             RegisterHotKey(handle, HotkeyFreeze, ModControl | ModAlt | ModNoRepeat, 0x46); // F
             RegisterHotKey(handle, HotkeyOverlay, ModControl | ModAlt | ModNoRepeat, 0x54); // T
+            RegisterHotKey(handle, HotkeyWhiteboard, ModControl | ModAlt | ModNoRepeat, 0x44); // D
             HwndSource.FromHwnd(handle)?.AddHook(WndProc);
         };
         Closed += (_, _) =>
@@ -75,6 +77,7 @@ public partial class MainWindow : Window
             UnregisterHotKey(handle, HotkeyBlack);
             UnregisterHotKey(handle, HotkeyFreeze);
             UnregisterHotKey(handle, HotkeyOverlay);
+            UnregisterHotKey(handle, HotkeyWhiteboard);
             StopKeyListeners();
         };
 
@@ -167,6 +170,23 @@ public partial class MainWindow : Window
         new ConfigureTvWindow(this, _selected).ShowDialog();
 
     private void Overlay_Click(object sender, RoutedEventArgs e) => OpenOverlay();
+
+    private WhiteboardWindow? _whiteboard;
+
+    private void Whiteboard_Click(object sender, RoutedEventArgs e) => ToggleWhiteboard();
+
+    /// <summary>Ctrl+Alt+D: drawing over the screen, on and off.</summary>
+    private void ToggleWhiteboard()
+    {
+        if (_whiteboard != null)
+        {
+            _whiteboard.Close();
+            return;
+        }
+        _whiteboard = new WhiteboardWindow();
+        _whiteboard.Closed += (_, _) => _whiteboard = null;
+        _whiteboard.Show();
+    }
 
     /// <summary>The countdown and message window, for the TV this computer casts to, or the one chosen.</summary>
     private void OpenOverlay()
@@ -277,7 +297,12 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WmHotkey && wParam.ToInt32() == HotkeyOverlay)
+        if (msg == WmHotkey && wParam.ToInt32() == HotkeyWhiteboard)
+        {
+            ToggleWhiteboard();
+            handled = true;
+        }
+        else if (msg == WmHotkey && wParam.ToInt32() == HotkeyOverlay)
         {
             OpenOverlay();
             Activate();

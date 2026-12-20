@@ -46,6 +46,7 @@
                                   IsCheckable="True" Click="MenuAllowInput_Click" />
                         <MenuItem Header="Configurar Sunshine de nuevo" Click="MenuSetup_Click" />
                         <MenuItem Header="Elegir la pantalla que se muestra…" Click="MenuDisplay_Click" />
+                        <MenuItem Header="Pizarra sobre la pantalla (Ctrl+Alt+D)" Click="Whiteboard_Click" />
                         <Separator />
                         <MenuItem Header="TVs usadas y emparejadas…" Click="MenuKnownTvs_Click" />
                         <MenuItem Header="Configurar una TV…" Click="MenuConfigureTv_Click" />

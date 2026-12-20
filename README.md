@@ -83,6 +83,7 @@ La misma APK sirve en celulares y tablets, pero ahí se usa para **mostrar algo 
 6. **Mostrar fotos, PDF o videos** sin transmitir la pantalla: presiona **Mostrar fotos, PDF o videos** (o arrastra los archivos a la ventana). La primera vez alguien acepta en la TV con el control remoto. La TV los muestra como presentación —cada página de un PDF es una diapositiva— y se avanza con las flechas del control remoto, con los botones *Anterior / Pausa / Siguiente* del computador, con un presentador inalámbrico (Re Pág / Av Pág) o sola cada 5, 10 o 30 segundos. Al terminar, la TV borra los archivos.
 7. Mientras transmites: **Pantalla negra** (Ctrl+Alt+B) y **Congelar** (Ctrl+Alt+F); otra vez el mismo botón vuelve a la imagen en vivo.
 8. **Pasar diapositivas con el control de la TV:** mientras transmites, las flechas del control remoto (y Canal +/−) llegan al PC como flechas y Re Pág/Av Pág, así que avanzan PowerPoint o un PDF aunque el control del PC desde la TV esté desactivado. No se puede escribir nada más.
+10. **Pizarra** (Ctrl+Alt+D): dibuja, resalta y borra sobre la pantalla principal; como se dibuja en el computador, se ve en todas las TVs. Esc la cierra.
 9. **Temporizador y aviso** (Ctrl+Alt+T): una cuenta regresiva de 1 a 180 minutos o un aviso de una línea («Página 42, ejercicio 3») arriba en la TV, encima de lo que muestre. Al terminar el tiempo la TV muestra «¡Tiempo!» y suena una vez.
 
 Otras funciones de Proyecta PC:
