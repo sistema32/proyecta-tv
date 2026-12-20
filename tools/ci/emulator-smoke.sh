@@ -108,7 +108,8 @@ adb shell pidof "$PKG" > /dev/null || fail "The app closed after turning to port
 # Artifacts cannot always be downloaded: the screenshot also goes to the log
 base64 -w 76 "$OUT/home-portrait.png" | sed 's/^/PORTRAIT_PNG:/'
 # The phone screen (normally opened on phones and tablets) must open and find this TV
-adb shell am start -W -n "$PKG/com.limelight.proyecta.SenderActivity"
+# (Android 13+ only lets other apps open it with an intent matching its "Share" filter)
+adb shell am start -W -n "$PKG/com.limelight.proyecta.SenderActivity" -a android.intent.action.SEND -t image/png
 sleep 8
 adb exec-out screencap -p > "$OUT/sender-portrait.png"
 adb shell pidof "$PKG" > /dev/null || fail "The phone screen closed"
