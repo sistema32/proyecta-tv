@@ -81,6 +81,16 @@ public class ControlServer {
             return Response.of(404, "error", "Not found");
         }
 
+        /** Teacher mode: the teacher's computer checks for students' requests. */
+        default JSONObject onTeacherStatus(InetAddress sender) {
+            return new JSONObject();
+        }
+
+        /** Teacher mode: claim, release, accept or reject. */
+        default Response onTeacher(InetAddress sender, JSONObject request) {
+            return Response.of(404, "error", "Not found");
+        }
+
         /** "Stop" on the phone page from the QR code, with the page's key. */
         default Response onWebStop(InetAddress sender, String key) {
             return Response.of(404, "error", "Not found");
@@ -305,6 +315,10 @@ public class ControlServer {
                 response = handler.onShow(sender, body);
             } else if (path.equals("/api/v1/show/control") && method.equals("POST")) {
                 response = handler.onShowControl(sender, body);
+            } else if (path.equals("/api/v1/teacher") && method.equals("GET")) {
+                response = new Response(200, handler.onTeacherStatus(sender));
+            } else if (path.equals("/api/v1/teacher") && method.equals("POST")) {
+                response = handler.onTeacher(sender, body);
             } else if (path.equals("/api/v1/web/stop") && method.equals("POST")) {
                 response = handler.onWebStop(sender, queryParam(query, "k"));
             } else if (path.equals("/api/v1/overlay") && method.equals("POST")) {
@@ -320,7 +334,8 @@ public class ControlServer {
             }
             // Logged before answering, so the entry is there as soon as the sender has the reply.
             // The status page polls constantly; leave it out of the log
-            if (!path.equals("/api/v1/status") && !(path.equals("/api/v1/keys") && method.equals("GET"))) {
+            if (!path.equals("/api/v1/status") && !(path.equals("/api/v1/keys") && method.equals("GET"))
+                    && !(path.equals("/api/v1/teacher") && method.equals("GET"))) {
                 DiagnosticsLog.request(sender.getHostAddress(), method, path, response.status);
             }
             writeResponse(out, response);

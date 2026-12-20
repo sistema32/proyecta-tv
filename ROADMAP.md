@@ -47,6 +47,7 @@ Estado actual (v0.4.0): **las fases 0 a 4 están implementadas**, además de emp
 | 6.2 Pizarra sobre la pantalla | Hecho: Ctrl+Alt+D (o Menú) abre una capa transparente en la pantalla principal: 4 colores, resaltador, borrar, limpiar, Ctrl+Z; Esc la cierra |
 | 6.3 Temporizador y avisos | Hecho: `POST /api/v1/overlay`, encima del inicio, la pantalla del PC y la presentación; desde el PC (botón y Ctrl+Alt+T) y el celular |
 | 6.4 Diapositivas con el control | Hecho: flechas y Re Pág/Av Pág del control llegan al PC con `GET /api/v1/keys` (espera) y SendInput; también desde el celular |
+| 6.5 Modo profesor | Hecho: «Menú → Modo profesor en la TV elegida»; las solicitudes de los estudiantes llegan al PC del profesor (Aceptar/Rechazar); el profesor vuelve con Transmitir; termina solo si su PC deja de consultar 90 s |
 | 9.8 Pruebas | Parcial: pruebas unitarias y envío celular→TV contra el servidor real de la TV; en el emulador, el punto de entrada y la pantalla del celular. Falta un emulador de celular que envíe al de TV |
 
 Las fases van en orden: cada una parte de lo aprendido en la anterior. Las estimaciones son de trabajo de desarrollo; no incluyen el tiempo de prueba en sala.

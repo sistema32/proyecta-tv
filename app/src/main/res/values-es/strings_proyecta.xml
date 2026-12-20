@@ -324,4 +324,11 @@
     <string name="web_send_showing">Ya se ve en la TV. Avanza con los botones o con el control de la TV.</string>
     <string name="web_send_ended">La presentación terminó en la TV.</string>
     <string name="web_send_ended_here">Presentación terminada.</string>
+    <string name="teacher_waiting">Esperando que el profesor acepte en su computador.</string>
+    <string name="teacher_taken">Esta TV ya sigue el modo profesor de %1$s.</string>
+    <string name="teacher_needs_home">Abre la pantalla de inicio de Proyecta TV en la TV para aceptar el modo profesor.</string>
+    <string name="teacher_ask_title">¿Modo profesor?</string>
+    <string name="teacher_ask_message">%1$s quiere ser el computador del profesor: los estudiantes le pedirán a él, no a la TV, mostrar su pantalla.</string>
+    <string name="teacher_rejected">No se aceptó el modo profesor en la TV.</string>
+    <string name="teacher_no_request">Esa solicitud ya no está esperando.</string>
 </resources>

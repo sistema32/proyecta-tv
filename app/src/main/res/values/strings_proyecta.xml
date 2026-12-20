@@ -324,4 +324,11 @@
     <string name="web_send_showing">On the TV now. Move with the buttons or the TV remote.</string>
     <string name="web_send_ended">The presentation ended on the TV.</string>
     <string name="web_send_ended_here">Presentation ended.</string>
+    <string name="teacher_waiting">Waiting for the teacher to accept on their computer.</string>
+    <string name="teacher_taken">This TV already follows the teacher mode of %1$s.</string>
+    <string name="teacher_needs_home">Open the Proyecta TV home screen on the TV to accept teacher mode.</string>
+    <string name="teacher_ask_title">Teacher mode?</string>
+    <string name="teacher_ask_message">%1$s wants to be the teacher computer: students will ask it, not the TV, to show their screens.</string>
+    <string name="teacher_rejected">Teacher mode was not accepted on the TV.</string>
+    <string name="teacher_no_request">That request is no longer waiting.</string>
 </resources>

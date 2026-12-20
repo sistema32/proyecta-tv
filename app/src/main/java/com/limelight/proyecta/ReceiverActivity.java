@@ -151,6 +151,10 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private Boolean approvalResult;
     private String rejectedHost;
     private long rejectedAt;
+    // Who asks (for the teacher's computer), and whether the teacher decides instead of the TV
+    private String pendingSender;
+    private boolean pendingForTeacher;
+    private final TeacherMode teacher = new TeacherMode();
 
     // Remote configuration without an administrator PIN is approved on screen
     private int adminFailures;
@@ -905,12 +909,29 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 return ControlServer.Response.of(409, "busy", getString(R.string.receiver_busy_pending));
             }
             takeOver = state == State.STREAMING;
-            if (takeOver && !host.equals(streamingHost)) {
+            long nowMs = System.currentTimeMillis();
+            if (teacher.isActive(nowMs) && !teacher.isTeacher(host, nowMs) && !host.equals(streamingHost)) {
+                // Teacher mode: the teacher's computer decides, not the TV
+                pendingHost = host;
+                pendingSender = senderName;
+                pendingForTeacher = true;
+                pendingRequestId = System.nanoTime();
+                approvalResult = null;
+                rejectedHost = null;
+                final long requestId = pendingRequestId;
+                new Thread(() -> awaitApproval(requestId, host, httpPort, appName, senderName),
+                        "ProyectaApproval").start();
+                return ControlServer.Response.of(202, "waiting_approval", getString(R.string.teacher_waiting));
+            }
+            // The teacher's computer takes over without asking
+            if (takeOver && !host.equals(streamingHost) && !teacher.isTeacher(host, nowMs)) {
                 switch (receiverPrefs.getTakeoverPolicy()) {
                     case NEVER:
                         return ControlServer.Response.of(409, "busy", getString(R.string.receiver_status_busy));
                     case ASK:
                         pendingHost = host;
+                        pendingSender = senderName;
+                        pendingForTeacher = false;
                         pendingRequestId = System.nanoTime();
                         approvalResult = null;
                         rejectedHost = null;
@@ -946,15 +967,22 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
 
     /** Asks on the stream screen whether a second computer may take over, then casts or rejects. */
     private void awaitApproval(long requestId, String host, int httpPort, String appName, String senderName) {
-        Intent ask = new Intent(StreamHooks.ACTION_ASK_TAKEOVER);
-        ask.setPackage(getPackageName());
-        ask.putExtra(StreamHooks.EXTRA_SENDER, senderName);
-        ask.putExtra(StreamHooks.EXTRA_REQUEST_ID, requestId);
-        sendBroadcast(ask);
+        boolean forTeacher;
+        synchronized (stateLock) {
+            forTeacher = pendingForTeacher;
+        }
+        if (!forTeacher) {
+            Intent ask = new Intent(StreamHooks.ACTION_ASK_TAKEOVER);
+            ask.setPackage(getPackageName());
+            ask.putExtra(StreamHooks.EXTRA_SENDER, senderName);
+            ask.putExtra(StreamHooks.EXTRA_REQUEST_ID, requestId);
+            sendBroadcast(ask);
+        }
 
         boolean takeOver;
         synchronized (stateLock) {
-            long deadline = System.currentTimeMillis() + StreamHooks.APPROVAL_TIMEOUT_MS + 3000;
+            long deadline = System.currentTimeMillis()
+                    + (forTeacher ? TEACHER_TIMEOUT_MS : StreamHooks.APPROVAL_TIMEOUT_MS + 3000);
             while (approvalResult == null && System.currentTimeMillis() < deadline) {
                 try {
                     stateLock.wait(500);
@@ -964,6 +992,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             }
             boolean accepted = Boolean.TRUE.equals(approvalResult);
             pendingHost = null;
+            pendingSender = null;
+            pendingForTeacher = false;
             approvalResult = null;
             // Something else may have happened meanwhile (the stream ended, or another cast began)
             if (!accepted || state == State.CONNECTING || state == State.PAIRING) {
@@ -983,14 +1013,121 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         runCast(host, httpPort, appName, senderName);
     }
 
+    // ---- Teacher mode ----
+
+    /** How long a student's request waits for the teacher. */
+    private static final long TEACHER_TIMEOUT_MS = 60_000;
+
+    @Override
+    public JSONObject onTeacherStatus(InetAddress sender) {
+        String host = sender.getHostAddress();
+        long now = System.currentTimeMillis();
+        teacher.seen(host, now);
+        JSONObject o = new JSONObject();
+        try {
+            boolean mine = teacher.isTeacher(host, now);
+            o.put("teacher", mine);
+            String name = teacher.teacherName(now);
+            if (name != null) {
+                o.put("name", name);
+            }
+            if (mine) {
+                org.json.JSONArray requests = new org.json.JSONArray();
+                synchronized (stateLock) {
+                    if (pendingHost != null && pendingForTeacher) {
+                        requests.put(new JSONObject().put("id", String.valueOf(pendingRequestId))
+                                .put("sender", pendingSender != null ? pendingSender : pendingHost));
+                    }
+                    if (state == State.STREAMING && currentSender != null) {
+                        o.put("showing", currentSender);
+                        o.put("showingMine", host.equals(streamingHost));
+                    }
+                }
+                o.put("requests", requests);
+            }
+        } catch (JSONException ignored) {}
+        return o;
+    }
+
+    @Override
+    public ControlServer.Response onTeacher(InetAddress sender, JSONObject request) {
+        String host = sender.getHostAddress();
+        long now = System.currentTimeMillis();
+        String action = request.optString("action", "");
+        switch (action) {
+            case "claim": {
+                String name = OverlayState.Change.clean(request.optString("sender", host));
+                if (name.isEmpty()) {
+                    name = host;
+                } else if (name.length() > 60) {
+                    name = name.substring(0, 60);
+                }
+                String other = teacher.teacherName(now);
+                if (other != null && !teacher.isTeacher(host, now)) {
+                    return ControlServer.Response.of(409, "busy", getString(R.string.teacher_taken, other));
+                }
+                String newToken = null;
+                if (receiverPrefs.showTokenSender(request.optString("token", "")) == null) {
+                    synchronized (stateLock) {
+                        if (!resumed) {
+                            return ControlServer.Response.of(409, "busy", getString(R.string.teacher_needs_home));
+                        }
+                    }
+                    if (!askOnScreen(getString(R.string.teacher_ask_title),
+                            getString(R.string.teacher_ask_message, name),
+                            getString(R.string.show_accept), getString(R.string.show_reject))) {
+                        return ControlServer.Response.of(403, "error", getString(R.string.teacher_rejected));
+                    }
+                    newToken = receiverPrefs.issueShowToken(name);
+                }
+                if (!teacher.claim(host, name, System.currentTimeMillis())) {
+                    return ControlServer.Response.of(409, "busy", getString(R.string.teacher_taken, teacher.teacherName(now)));
+                }
+                DiagnosticsLog.event("Modo profesor: " + name);
+                JSONObject o = new JSONObject();
+                try {
+                    o.put("state", "teacher");
+                    if (newToken != null) {
+                        o.put("token", newToken);
+                    }
+                } catch (JSONException ignored) {}
+                return new ControlServer.Response(200, o);
+            }
+            case "release":
+                if (!teacher.release(host, now)) {
+                    return ControlServer.Response.of(403, "error", "Only the teacher's computer can end teacher mode");
+                }
+                DiagnosticsLog.event("Modo profesor terminado");
+                return ControlServer.Response.of(200, "idle", null);
+            case "accept":
+            case "reject": {
+                if (!teacher.isTeacher(host, now)) {
+                    return ControlServer.Response.of(403, "error", "Only the teacher's computer can decide");
+                }
+                synchronized (stateLock) {
+                    if (pendingHost == null || !pendingForTeacher
+                            || !String.valueOf(pendingRequestId).equals(request.optString("id", ""))) {
+                        return ControlServer.Response.of(409, "idle", getString(R.string.teacher_no_request));
+                    }
+                    approvalResult = action.equals("accept");
+                    stateLock.notifyAll();
+                }
+                return ControlServer.Response.of(200, action.equals("accept") ? "accepted" : "rejected", null);
+            }
+            default:
+                return ControlServer.Response.of(400, "error", "action must be claim, release, accept or reject");
+        }
+    }
+
     @Override
     public ControlServer.Response onStop(InetAddress sender) {
         synchronized (stateLock) {
             if (state != State.STREAMING) {
                 return ControlServer.Response.of(200, state.name().toLowerCase(java.util.Locale.ROOT), null);
             }
-            // Only the PC that is being shown may stop it
-            if (streamingHost != null && !streamingHost.equals(sender.getHostAddress())) {
+            // Only the PC that is being shown may stop it (or, in teacher mode, the teacher's)
+            if (streamingHost != null && !streamingHost.equals(sender.getHostAddress())
+                    && !teacher.isTeacher(sender.getHostAddress(), System.currentTimeMillis())) {
                 return ControlServer.Response.of(403, "error", "Only the current sender can stop the stream");
             }
         }

@@ -26,6 +26,24 @@ public sealed class ReceiverInfo
     [JsonPropertyName("overlay")] public OverlayInfo? Overlay { get; set; }
 }
 
+public sealed class TeacherStatus
+{
+    /// <summary>True when this computer is the teacher's.</summary>
+    [JsonPropertyName("teacher")] public bool Teacher { get; set; }
+    /// <summary>The teacher's computer, when there is one.</summary>
+    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("requests")] public List<TeacherRequest>? Requests { get; set; }
+    /// <summary>Who is on the TV now, and whether it is this computer.</summary>
+    [JsonPropertyName("showing")] public string? Showing { get; set; }
+    [JsonPropertyName("showingMine")] public bool ShowingMine { get; set; }
+}
+
+public sealed class TeacherRequest
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("sender")] public string Sender { get; set; } = "";
+}
+
 public sealed class OverlayInfo
 {
     /// <summary>Seconds left on the countdown; 0 with none.</summary>
@@ -291,6 +309,39 @@ public sealed class ReceiverClient
             }
         }
         return (resp.StatusCode, keys);
+    }
+
+    /// <summary>Teacher mode: whether this computer is the teacher's, and students waiting to show their screen.</summary>
+    public async Task<TeacherStatus?> GetTeacherStatusAsync(CancellationToken ct = default)
+    {
+        return await Http.GetFromJsonAsync<TeacherStatus>(_baseUrl + "/api/v1/teacher", ct);
+    }
+
+    /// <summary>action: claim (may wait for approval on the TV), release, accept or reject (with <paramref name="id"/>).</summary>
+    public async Task<(HttpStatusCode Status, JsonObject Body)> TeacherAsync(string action, string senderName,
+        string? token = null, string? id = null, CancellationToken ct = default)
+    {
+        var request = new JsonObject { ["action"] = action, ["sender"] = senderName };
+        if (!string.IsNullOrEmpty(token))
+        {
+            request["token"] = token;
+        }
+        if (id != null)
+        {
+            request["id"] = id;
+        }
+        using var content = new StringContent(request.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+        var resp = await SlowHttp.PostAsync(_baseUrl + "/api/v1/teacher", content, ct);
+        JsonObject body;
+        try
+        {
+            body = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)) as JsonObject ?? new JsonObject();
+        }
+        catch (JsonException)
+        {
+            body = new JsonObject { ["message"] = "Respuesta no válida de la TV" };
+        }
+        return (resp.StatusCode, body);
     }
 
     /// <summary>Streams a file and reports how much has been sent.</summary>

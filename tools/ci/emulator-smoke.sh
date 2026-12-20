@@ -161,6 +161,13 @@ PY
   sleep 1
   curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"index":0' || fail "Going to the first slide did not work"
   echo "Adding files and going to a slide passed"
+  # Teacher mode: claimed with the token, only the teacher decides, then given up
+  curl -sf --max-time 10 -X POST -H 'Content-Type: application/json' -d "{\"action\":\"claim\",\"sender\":\"PROFE\",\"token\":\"$token\"}" \
+    http://127.0.0.1:47900/api/v1/teacher > /dev/null || fail "Teacher mode was not accepted with the token"
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/teacher | grep -q '"teacher":true' || fail "The teacher's computer is not the teacher"
+  curl -sf --max-time 10 -X POST -H 'Content-Type: application/json' -d '{"action":"release"}' \
+    http://127.0.0.1:47900/api/v1/teacher > /dev/null || fail "Ending teacher mode failed"
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/teacher | grep -q '"teacher":false' || fail "Teacher mode did not end"
   # "Stop" on the phone page needs the key from the QR code
   code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST "http://127.0.0.1:47900/api/v1/web/stop?k=wrongkey")
   [ "$code" = 403 ] || fail "Stop from the phone page with a wrong key answered $code, expected 403"

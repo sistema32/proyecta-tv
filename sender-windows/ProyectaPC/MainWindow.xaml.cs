@@ -81,6 +81,7 @@ public partial class MainWindow : Window
             StopKeyListeners();
         };
 
+        _teacherTimer.Tick += async (_, _) => await PollTeacherAsync();
         Loaded += async (_, _) =>
         {
             UpdateFooter();
@@ -107,6 +108,7 @@ public partial class MainWindow : Window
         };
         Closing += async (_, _) =>
         {
+            await EndTeacherModeAsync(notifyTv: true);
             // Leave the TVs free when the app is closed
             foreach (var tv in _castingTo.ToList())
             {
@@ -170,6 +172,148 @@ public partial class MainWindow : Window
         new ConfigureTvWindow(this, _selected).ShowDialog();
 
     private void Overlay_Click(object sender, RoutedEventArgs e) => OpenOverlay();
+
+    // ---- Teacher mode: students ask this computer, not the TV ----
+
+    private TvEntry? _teacherTv;
+    private readonly DispatcherTimer _teacherTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private TeacherRequestWindow? _teacherAsk;
+    private bool _teacherPolling;
+
+    private async void MenuTeacher_Click(object sender, RoutedEventArgs e)
+    {
+        if (_teacherTv != null)
+        {
+            await EndTeacherModeAsync(notifyTv: true);
+            return;
+        }
+        MenuTeacher.IsChecked = false;
+        if (_selected == null)
+        {
+            MessageBox.Show(this, "Elige primero la TV de la sala.", "Modo profesor", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var tv = _selected;
+        var known = TvMemory.Find(_settings.KnownTvs, tv.Id, tv.Address);
+        try
+        {
+            var (status, body) = await new ReceiverClient(tv.Address, tv.Port)
+                .TeacherAsync("claim", Environment.MachineName, known?.FileToken);
+            if (status != HttpStatusCode.OK)
+            {
+                MessageBox.Show(this, (string?)body["message"] ?? $"La TV respondió con error {(int)status}.",
+                    "Modo profesor", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if ((string?)body["token"] is { } token)
+            {
+                if (known == null)
+                {
+                    known = new KnownTv { Id = tv.Id ?? "", Name = tv.Name, Address = tv.Address, Port = tv.Port, Manual = tv.Manual };
+                    _settings.KnownTvs.Add(known);
+                }
+                known.FileToken = token;
+                _settings.Save();
+            }
+            _teacherTv = tv;
+            MenuTeacher.IsChecked = true;
+            _teacherTimer.Start();
+            MessageBox.Show(this, $"Modo profesor activo en {tv.Name}. Cuando un estudiante pida mostrar su pantalla, " +
+                                  "la solicitud aparecerá aquí. Mientras esta app esté abierta, la TV no le pregunta a nadie más.",
+                "Modo profesor", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            MessageBox.Show(this, ReceiverClient.ExplainFailure(ex, tv.Name, tv.Address), "Modo profesor",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            UpdateCastButton();
+        }
+    }
+
+    private async Task EndTeacherModeAsync(bool notifyTv)
+    {
+        var tv = _teacherTv;
+        _teacherTv = null;
+        _teacherTimer.Stop();
+        MenuTeacher.IsChecked = false;
+        _teacherAsk?.Close();
+        if (notifyTv && tv != null)
+        {
+            try
+            {
+                await new ReceiverClient(tv.Address, tv.Port).TeacherAsync("release", Environment.MachineName);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                // The TV ends it by itself when this computer stops checking in
+            }
+        }
+    }
+
+    private async Task PollTeacherAsync()
+    {
+        if (_teacherTv is not { } tv || _teacherPolling)
+        {
+            return;
+        }
+        _teacherPolling = true;
+        try
+        {
+            var client = new ReceiverClient(tv.Address, tv.Port);
+            var status = await client.GetTeacherStatusAsync();
+            if (status is not { Teacher: true })
+            {
+                await EndTeacherModeAsync(notifyTv: false);
+                MessageBox.Show(this, $"{tv.Name} ya no está en modo profesor con este computador.", "Modo profesor",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var request = status.Requests?.FirstOrDefault();
+            if (request == null)
+            {
+                _teacherAsk?.Close();
+                return;
+            }
+            if (_teacherAsk?.RequestId == request.Id)
+            {
+                return;
+            }
+            _teacherAsk?.Close();
+            _teacherAsk = new TeacherRequestWindow(this, tv, request, async accept =>
+            {
+                try
+                {
+                    await client.TeacherAsync(accept ? "accept" : "reject", Environment.MachineName, id: request.Id);
+                    if (accept)
+                    {
+                        // The student's screen replaces this computer's
+                        _castingTo.RemoveAll(c => SameTv(c, tv));
+                        SyncKeyListeners();
+                        RenderTvs();
+                        UpdateCastButton();
+                    }
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+                {
+                    // The request expires on the TV by itself
+                }
+            });
+            _teacherAsk.Closed += (_, _) => _teacherAsk = null;
+            _teacherAsk.Show();
+            Activate();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            // Try again on the next tick
+        }
+        finally
+        {
+            _teacherPolling = false;
+        }
+    }
 
     private WhiteboardWindow? _whiteboard;
 
@@ -952,7 +1096,8 @@ public partial class MainWindow : Window
                         break;
                     case "waiting_approval":
                         SetProgress("Esperando aprobación", $"Otro computador se está mostrando en {tv.Name}. " +
-                                                            "Quien esté frente a la TV debe aceptar con el control remoto.");
+                                                            "Quien esté frente a la TV debe aceptar con el control remoto " +
+                                                            "(o el profesor, si la sala usa el modo profesor).");
                         break;
                     default:
                         SetProgress("Conectando con " + tv.Name, "La TV se está conectando a este computador…");

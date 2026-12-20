@@ -67,6 +67,15 @@ Respuestas:
 
 Si la TV ya muestra otro computador, depende de *Ajustes → Otro computador quiere transmitir*: **No permitir** (`409`), **Preguntar en la TV** (por defecto; `202 waiting_approval`) o **Permitir siempre**. El mismo computador que está transmitiendo siempre puede volver a conectarse.
 
+## Modo profesor (`/api/v1/teacher`)
+
+Un computador (el del profesor) decide quién muestra su pantalla, en vez de la persona frente a la TV.
+
+- `POST {"action": "claim", "sender": "PROFE-PC", "token": "…"}`: con un token de «Mostrar archivos» no se pregunta; sin él, la TV pregunta en pantalla y entrega uno. `409` si otro computador ya es el profesor.
+- `GET`: el profesor consulta cada pocos segundos y recibe `{"teacher": true, "requests": [{"id": "…", "sender": "ALUMNO-3"}], "showing": "…"}`. Si deja de consultar por 90 segundos, el modo termina solo.
+- Mientras está activo, `POST /api/v1/cast` de otro computador responde `202 waiting_approval` y espera hasta 60 segundos a que el profesor responda `POST {"action": "accept" | "reject", "id": "…"}`. El profesor transmite y detiene sin preguntar, aunque se muestre un estudiante.
+- `POST {"action": "release"}` lo termina.
+
 ## `POST /api/v1/web/stop?k=<clave>`
 
 El botón «Detener» de la página del QR: termina la transmisión o la presentación de archivos, sea de quien sea. Necesita la clave del QR (`403` si no es la vigente), así que solo lo usa quien está en la sala y escaneó el código de esta TV. `/api/v1/status` trae `"show": true` mientras la TV muestra archivos.
