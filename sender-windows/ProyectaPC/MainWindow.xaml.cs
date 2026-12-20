@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
+using System.Net.NetworkInformation;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
@@ -46,6 +47,15 @@ public partial class MainWindow : Window
                 await RefreshCastingStateAsync();
             };
             _scanTimer.Start();
+
+            // Connecting or disconnecting the network updates the window right away
+            NetworkChange.NetworkAddressChanged += (_, _) => Dispatcher.InvokeAsync(async () =>
+            {
+                await Task.Delay(1500);
+                UpdateFooter();
+                UpdateCastButton();
+                await ScanAsync();
+            });
         };
         Closing += async (_, _) =>
         {
@@ -106,11 +116,6 @@ public partial class MainWindow : Window
     }
 
     private async void MenuSetup_Click(object sender, RoutedEventArgs e) => await SetupSunshineAsync();
-
-    private void MenuSunshineWeb_Click(object sender, RoutedEventArgs e)
-    {
-        Process.Start(new ProcessStartInfo("https://localhost:47990") { UseShellExecute = true });
-    }
 
     // ---- Sunshine ----
 
@@ -205,9 +210,16 @@ public partial class MainWindow : Window
             return;
         }
         _scanning = true;
-        TxtScan.Text = "Buscando…";
         try
         {
+            if (!NetInfo.IsConnected())
+            {
+                _tvs = new List<TvEntry>();
+                TxtScan.Text = "Sin conexión de red: conecta este computador a la misma red que la TV";
+                RenderTvs();
+                return;
+            }
+            TxtScan.Text = "Buscando…";
             var found = await TvDiscovery.ScanAsync(TimeSpan.FromSeconds(3));
 
             // TVs added by hand are always listed; ask them for their name
@@ -381,6 +393,13 @@ public partial class MainWindow : Window
         BtnCast.Visibility = Visibility.Visible;
         if (_busy)
         {
+            BtnCast.IsEnabled = false;
+            return;
+        }
+        if (!NetInfo.IsConnected())
+        {
+            TxtCastTitle.Text = "Sin conexión de red";
+            TxtCastDetail.Text = "Conecta este computador a Wi-Fi o por cable";
             BtnCast.IsEnabled = false;
             return;
         }

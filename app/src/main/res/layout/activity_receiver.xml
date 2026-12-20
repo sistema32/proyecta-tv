@@ -89,17 +89,16 @@
         android:padding="24dp">
 
         <FrameLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/proyecta_qr_bg"
-            android:padding="10dp">
+            android:layout_width="150dp"
+            android:layout_height="150dp"
+            android:background="@drawable/proyecta_logo_bg">
 
             <ImageView
-                android:id="@+id/receiver_qr"
-                android:layout_width="140dp"
-                android:layout_height="140dp"
-                android:contentDescription="@string/receiver_qr_title"
-                android:scaleType="fitCenter" />
+                android:layout_width="84dp"
+                android:layout_height="84dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/proyecta_ic_cast" />
         </FrameLayout>
 
         <LinearLayout
@@ -112,16 +111,16 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/receiver_qr_title"
+                android:text="@string/receiver_hero_title"
                 android:textColor="#FFFFFFFF"
                 android:textSize="26sp"
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/receiver_hero_sub"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="@string/receiver_qr_hint"
                 android:textColor="#FFD6E4F0"
                 android:textSize="16sp" />
 

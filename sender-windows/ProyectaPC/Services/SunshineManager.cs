@@ -22,7 +22,7 @@ public enum SunshineStatus
 /// <summary>
 /// Keeps an unmodified Sunshine installation usable without its web UI:
 /// finds and installs it, gives it credentials that only this app knows,
-/// switches off remote input, and approves pairing PINs through its local API.
+/// switches off remote input, locks its web UI, and approves pairing PINs through its local API.
 /// </summary>
 public sealed class SunshineManager
 {
@@ -247,7 +247,9 @@ public sealed class SunshineManager
             ["mouse"] = inputValue,
             ["controller"] = inputValue,
             ["sunshine_name"] = Environment.MachineName,
-            // Keep Sunshine's own web UI reachable from this PC only
+            // Sunshine's web UI cannot be switched off (Proyecta needs its local API to approve PINs),
+            // so it is locked down instead: reachable only from this PC, and its password is random
+            // and known only to Proyecta, so nobody can sign in to it.
             ["origin_web_ui_allowed"] = "pc",
         });
 

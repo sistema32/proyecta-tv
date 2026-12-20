@@ -43,7 +43,6 @@
                         <MenuItem x:Name="MenuAllowInput" Header="Permitir controlar el PC desde la TV"
                                   IsCheckable="True" Click="MenuAllowInput_Click" />
                         <MenuItem Header="Configurar Sunshine de nuevo" Click="MenuSetup_Click" />
-                        <MenuItem Header="Abrir el panel avanzado de Sunshine" Click="MenuSunshineWeb_Click" />
                         <Separator />
                         <MenuItem Header="Cómo usar" Click="Help_Click" />
                         <MenuItem Header="Acerca de Proyecta" Click="MenuAbout_Click" />

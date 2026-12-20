@@ -4,21 +4,23 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.IntentFilter;
 import android.content.ServiceConnection;
-import android.graphics.Bitmap;
-import android.graphics.Color;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.EditText;
-import android.widget.ImageView;
 import android.widget.TextView;
 
 import com.limelight.LimeLog;
@@ -36,11 +38,6 @@ import com.limelight.preferences.StreamSettings;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.UiHelper;
 
-import com.google.zxing.BarcodeFormat;
-import com.google.zxing.EncodeHintType;
-import com.google.zxing.WriterException;
-import com.google.zxing.common.BitMatrix;
-import com.google.zxing.qrcode.QRCodeWriter;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -49,9 +46,7 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.util.Collections;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Home screen of the receiver: shows the room name and address, waits for a
@@ -75,9 +70,15 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private TextView pinView;
     private TextView statusTitleView;
     private TextView ipPortView;
-    private ImageView networkIcon;
-    private ImageView qrView;
-    private String qrContent;
+    private View networkIcon;
+    private TextView heroSubView;
+
+    /** IPv4 address of this TV, or null while it has no network. */
+    private String currentIp;
+    private boolean addressShown;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private BroadcastReceiver legacyNetworkReceiver;
 
     private final Object stateLock = new Object();
     private State state = State.IDLE;
@@ -126,11 +127,18 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         statusTitleView = findViewById(R.id.receiver_status_title);
         ipPortView = findViewById(R.id.receiver_ip_port);
         networkIcon = findViewById(R.id.receiver_network_icon);
-        qrView = findViewById(R.id.receiver_qr);
+        heroSubView = findViewById(R.id.receiver_hero_sub);
         ((TextView) findViewById(R.id.receiver_version)).setText("v" + BuildConfig.VERSION_NAME);
 
         View castTile = findViewById(R.id.tile_cast);
-        setupTile(castTile, v -> showCastHelpDialog());
+        // Without a network, the main tile takes the user straight to the network settings
+        setupTile(castTile, v -> {
+            if (currentIp == null) {
+                openNetworkSettings();
+            } else {
+                showCastHelpDialog();
+            }
+        });
         setupTile(findViewById(R.id.tile_devices), v -> showDevicesDialog());
         setupTile(findViewById(R.id.tile_quality), v -> showQualityDialog());
         setupTile(findViewById(R.id.tile_rename), v -> showRenameDialog());
@@ -153,6 +161,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         refreshAddress();
         showIdle();
         castTile.requestFocus();
+        registerNetworkListener();
     }
 
     @Override
@@ -182,6 +191,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
 
     @Override
     protected void onDestroy() {
+        unregisterNetworkListener();
+        mainHandler.removeCallbacksAndMessages(null);
         if (advertiser != null) {
             advertiser.stop();
         }
@@ -211,34 +222,6 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             }
         } catch (JSONException ignored) {}
         return o;
-    }
-
-    @Override
-    public String onWebPage() {
-        String name = html(receiverPrefs.getName());
-        String state;
-        synchronized (stateLock) {
-            state = this.state.name().toLowerCase(java.util.Locale.ROOT);
-        }
-        String address = html(qrContent != null ? qrContent : "");
-        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" +
-                "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
-                "<title>" + html(getString(R.string.web_title, receiverPrefs.getName())) + "</title>" +
-                "<style>body{font-family:system-ui,sans-serif;background:#101418;color:#e6e9ec;" +
-                "margin:0;padding:24px;line-height:1.5}h1{color:#fff;font-size:1.6em}" +
-                "ol{padding-left:1.2em}li{margin:.6em 0}.m{color:#9aa4ae}</style></head><body>" +
-                "<h1>" + html(getString(R.string.web_title, receiverPrefs.getName())) + "</h1>" +
-                "<p>" + html(getString(R.string.web_intro)) + "</p><ol>" +
-                "<li>" + html(getString(R.string.web_step1)) +
-                " <a style=\"color:#6ea8ff\" href=\"https://github.com/LizardByte/Sunshine/releases\">Sunshine</a></li>" +
-                "<li>" + html(getString(R.string.web_step2)) + "</li>" +
-                "<li>" + html(getString(R.string.web_step3, receiverPrefs.getName())) + "</li></ol>" +
-                "<p class=\"m\">" + html(getString(R.string.web_address, address)) + "<br>" +
-                html(getString(R.string.web_state, state)) + "</p></body></html>";
-    }
-
-    private static String html(String s) {
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
     @Override
@@ -457,7 +440,11 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     }
 
     private void showIdle() {
-        showStatus(getString(R.string.status_ready), getString(R.string.receiver_status_idle), null, false);
+        if (currentIp == null) {
+            showStatus(getString(R.string.status_offline), getString(R.string.receiver_status_offline), null, true);
+        } else {
+            showStatus(getString(R.string.status_ready), getString(R.string.receiver_status_idle), null, false);
+        }
     }
 
     private void showConnecting(String detail) {
@@ -488,6 +475,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
 
     private void updateName(String name) {
         nameView.setText(name);
+        heroSubView.setText(getString(R.string.receiver_hero_sub, name));
     }
 
     /** Tiles grow slightly when focused so it is obvious where the remote is. */
@@ -499,24 +487,104 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         });
     }
 
+    /**
+     * Reads the current IPv4 address and updates the screen. Called at start,
+     * on resume and whenever Android reports a network change, so connecting
+     * Wi-Fi with the app open is picked up without restarting it.
+     */
     private void refreshAddress() {
         String ip = localIpv4Address();
+        boolean changed = !addressShown || (ip == null ? currentIp != null : !ip.equals(currentIp));
+        currentIp = ip;
+        addressShown = true;
+
         int port = controlServer != null ? controlServer.getPort() : ControlServer.DEFAULT_PORT;
         if (ip == null) {
             addressView.setText(R.string.receiver_no_network);
             networkIcon.setAlpha(0.35f);
-            ipPortView.setText("");
-            qrContent = null;
-            qrView.setImageDrawable(null);
+            ipPortView.setText(R.string.receiver_no_network_hint);
         } else {
             addressView.setText(getString(isEthernet() ? R.string.net_ethernet : R.string.net_wifi));
             networkIcon.setAlpha(1f);
             ipPortView.setText(getString(R.string.receiver_ip_port, ip, port));
-            String content = "http://" + ip + ":" + port + "/";
-            if (!content.equals(qrContent)) {
-                qrContent = content;
-                qrView.setImageBitmap(createQr(content, 360));
+        }
+
+        if (changed) {
+            // Announce again on the new network so computers can find this TV
+            if (ip != null && controlServer != null) {
+                advertiser.start(receiverPrefs.getName(), receiverPrefs.getReceiverId(), port);
             }
+            synchronized (stateLock) {
+                if (state == State.IDLE) {
+                    showIdle();
+                }
+            }
+        }
+    }
+
+    private void scheduleRefreshAddress() {
+        // Give the new network a moment to get its IP address
+        mainHandler.removeCallbacks(refreshRunnable);
+        mainHandler.postDelayed(refreshRunnable, 800);
+    }
+
+    private final Runnable refreshRunnable = this::refreshAddress;
+
+    private void registerNetworkListener() {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    scheduleRefreshAddress();
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    scheduleRefreshAddress();
+                }
+
+                @Override
+                public void onLinkPropertiesChanged(Network network, android.net.LinkProperties lp) {
+                    scheduleRefreshAddress();
+                }
+            };
+            try {
+                cm.registerDefaultNetworkCallback(networkCallback);
+            } catch (RuntimeException e) {
+                networkCallback = null;
+            }
+        } else {
+            legacyNetworkReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    scheduleRefreshAddress();
+                }
+            };
+            registerReceiver(legacyNetworkReceiver, new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION));
+        }
+    }
+
+    private void unregisterNetworkListener() {
+        try {
+            if (networkCallback != null) {
+                ((ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE))
+                        .unregisterNetworkCallback(networkCallback);
+            }
+            if (legacyNetworkReceiver != null) {
+                unregisterReceiver(legacyNetworkReceiver);
+            }
+        } catch (RuntimeException ignored) {}
+        networkCallback = null;
+        legacyNetworkReceiver = null;
+    }
+
+    private void openNetworkSettings() {
+        for (String action : new String[]{Settings.ACTION_WIFI_SETTINGS, Settings.ACTION_SETTINGS}) {
+            try {
+                startActivity(new Intent(action));
+                return;
+            } catch (android.content.ActivityNotFoundException ignored) {}
         }
     }
 
@@ -531,26 +599,6 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
         } catch (RuntimeException e) {
             return false;
-        }
-    }
-
-    private static Bitmap createQr(String content, int size) {
-        try {
-            Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
-            hints.put(EncodeHintType.MARGIN, 0);
-            BitMatrix m = new QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size, hints);
-            int w = m.getWidth();
-            int h = m.getHeight();
-            int[] pixels = new int[w * h];
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    pixels[y * w + x] = m.get(x, y) ? Color.BLACK : Color.WHITE;
-                }
-            }
-            return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.RGB_565);
-        } catch (WriterException | IllegalArgumentException e) {
-            LimeLog.warning("QR generation failed: " + e.getMessage());
-            return null;
         }
     }
 

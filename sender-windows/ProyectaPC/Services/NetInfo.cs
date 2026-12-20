@@ -6,6 +6,9 @@ namespace ProyectaPC.Services;
 /// <summary>Describes the active network for the status bar.</summary>
 public static class NetInfo
 {
+    /// <summary>True when the computer has a network with a gateway (Wi-Fi or cable).</summary>
+    public static bool IsConnected() => Current().Ip != "-";
+
     public static (string Network, string Ip) Current()
     {
         try

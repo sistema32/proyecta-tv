@@ -1,6 +1,6 @@
 # Protocolo de control de Proyecta TV (v1)
 
-El receptor (la TV) expone un servidor HTTP/1.1 simple en el **puerto TCP 47900**. Todos los cuerpos son JSON en UTF-8 y cada respuesta cierra la conexión.
+El receptor (la TV) expone un servidor HTTP/1.1 simple en el **puerto TCP 47900**. No tiene interfaz web: solo responde JSON a los tres endpoints de abajo, y cualquier otra ruta devuelve `404`. Todos los cuerpos son JSON en UTF-8 y cada respuesta cierra la conexión.
 
 ## Descubrimiento (mDNS / DNS-SD)
 
@@ -8,10 +8,6 @@ El receptor (la TV) expone un servidor HTTP/1.1 simple en el **puerto TCP 47900*
 - Nombre de instancia: el nombre de la TV (editable en la TV)
 - Puerto: el del servidor de control
 - Registros TXT: `id` (identificador estable de la TV), `v` (versión del protocolo, `1`), `api` (puerto de control)
-
-## `GET /`
-
-Página HTML con instrucciones para conectarse. Es la que se abre al escanear el código QR que muestra la TV.
 
 ## `GET /api/v1/info`
 

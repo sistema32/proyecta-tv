@@ -2,9 +2,8 @@
 <resources>
     <string name="receiver_title">Show your screen on this TV</string>
     <string name="receiver_step1">Connect your computer to the same Wi-Fi network as this TV.</string>
-    <string name="receiver_step2">Open Proyecta on your computer (Sunshine must be installed).</string>
+    <string name="receiver_step2">Open Proyecta on your computer.</string>
     <string name="receiver_step3">Choose “%1$s” in the list and press Cast.</string>
-    <string name="receiver_qr_hint">Open your phone camera and scan it to see how to connect your computer.</string>
     <string name="receiver_status_idle">Waiting for a computer…</string>
     <string name="receiver_status_connecting">Connecting to %1$s…</string>
     <string name="receiver_status_pairing">First time with %1$s. Type this PIN on the computer:</string>
@@ -34,14 +33,6 @@
     <string name="takeover_no">No</string>
     <string name="takeover_yes">Yes</string>
 
-    <string name="web_title">Connect to %1$s</string>
-    <string name="web_intro">This TV can show the screen of a computer on the same network.</string>
-    <string name="web_step1">Install Sunshine on the computer and create its user.</string>
-    <string name="web_step2">Install Proyecta on the computer.</string>
-    <string name="web_step3">Choose “%1$s” and press Cast. The first time, type the PIN shown on the TV.</string>
-    <string name="web_address">TV address: %1$s</string>
-    <string name="web_state">Status: %1$s</string>
-    <string name="receiver_qr_title">Scan the QR code</string>
     <string name="receiver_ip_port">IP: %1$s     Port: %2$d</string>
     <string name="tile_cast">Cast from PC</string>
     <string name="tile_devices">Connected computers</string>
@@ -57,4 +48,9 @@
     <string name="devices_empty">No computer has connected to this TV yet.</string>
     <string name="devices_forget">Forget %1$s? It will need the PIN again next time.</string>
     <string name="devices_forget_button">Forget</string>
+    <string name="receiver_hero_title">Connect from your computer</string>
+    <string name="receiver_hero_sub">Open Proyecta on your computer, choose “%1$s” and press Cast.</string>
+    <string name="status_offline">No network</string>
+    <string name="receiver_status_offline">Connect the TV to Wi-Fi or a network cable. Press “Cast from PC” to open the network settings.</string>
+    <string name="receiver_no_network_hint">This TV is not connected to any network</string>
 </resources>
