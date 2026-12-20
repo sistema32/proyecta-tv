@@ -1,6 +1,6 @@
 # Plan de mejoras de Proyecta TV
 
-Estado actual (v0.2.0): **las fases 0 a 3 están implementadas** (ver «Estado» abajo). **Nada se ha probado todavía en una TV ni un PC reales**; el siguiente paso es la prueba en sala con [docs/PRUEBA.md](docs/PRUEBA.md).
+Estado actual (v0.4.0): **las fases 0 a 4 están implementadas**, además de emparejamiento recordado, varias TVs a la vez y presentación de archivos (ver «Estado» abajo). **Nada se ha probado todavía en una TV ni un PC reales**; el siguiente paso sigue siendo la prueba en sala con [docs/PRUEBA.md](docs/PRUEBA.md). Las fases 5 a 8 son el plan siguiente.
 
 ## Estado
 
@@ -28,6 +28,12 @@ Estado actual (v0.2.0): **las fases 0 a 3 están implementadas** (ver «Estado»
 | 4.2 Pruebas automáticas | Hecho: JUnit (TV), xUnit (PC) y unittest (Python) en CI; códigos de sala compartidos en `tests/roomcode-vectors.txt` |
 | 4.3 Prueba en emulador | Hecho: CI instala el APK en un emulador de Android TV y revisa el servidor de control (`tools/ci/emulator-smoke.sh`) |
 | 4.4 Versión fija de Sunshine | Hecho: se instala la versión probada (v2026.1216.54335), con soporte para la API de PIN antigua |
+| Emparejamiento recordado | Hecho (v0.3.0): la TV se sigue por su id aunque cambie de IP; última TV preseleccionada; «Emparejada» en la lista |
+| Equipos emparejados | Hecho (v0.3.0): en la TV (*Equipos conectados*) y en el PC (*TVs usadas y emparejadas*); olvidar vuelve a pedir el PIN |
+| Varias TVs a la vez | Hecho (v0.3.0): «Mostrar también en…»; negro y congelar en todas |
+| Ajustar / Llenar | Hecho (v0.3.0): ajuste de imagen en la TV y en la configuración remota |
+| Mostrar fotos, PDF y videos | Hecho (v0.4.0): presentación en la TV, controlada desde el PC o con el control remoto |
+| Versiones en GitHub | Hecho: una rama `release/vX.Y.Z` compila y publica la versión |
 
 Las fases van en orden: cada una parte de lo aprendido en la anterior. Las estimaciones son de trabajo de desarrollo; no incluyen el tiempo de prueba en sala.
 
@@ -90,12 +96,57 @@ Esfuerzo: ~3–5 días (sin contar trámites de certificado).
 
 ---
 
-## Fase 4 · Más adelante (por investigar)
+## Fase 5 · Pulir lo nuevo (después de la prueba real)
 
-- **Botón «Detener» en la página del celular**, protegido con la clave del QR.
-- **Varias TVs a la vez** desde un PC: primero comprobar si Sunshine admite varias sesiones simultáneas y con qué costo de CPU.
-- **Emisor para macOS y Linux** (Sunshine existe para ambos).
-- **Extender el escritorio** (la TV como segunda pantalla) con una pantalla virtual en Windows.
+Objetivo: que lo agregado en v0.3 y v0.4 funcione bien en el uso diario.
+
+| # | Tarea | Dónde | Cómo se comprueba |
+|---|---|---|---|
+| 5.1 | **Orientación de las fotos**: leer la orientación guardada en la foto (EXIF) para que las fotos del celular no salgan acostadas | TV | Una foto vertical de celular se ve derecha |
+| 5.2 | **No volver a subir lo mismo**: la TV guarda por un rato los archivos recientes (por su huella SHA-256) y el PC solo envía los que faltan | TV + PC | Repetir una presentación empieza al instante |
+| 5.3 | **Agregar archivos a una presentación en curso** y ver miniaturas en el PC para saltar a una diapositiva | TV + PC | Desde el PC se va directo a la diapositiva 7 |
+| 5.4 | **Botón «Detener» en la página del celular**, protegido con la clave del QR | TV | Desde el celular se libera la TV |
+| 5.5 | **Mensajes de la prueba real**: corregir lo que salga de `docs/PRUEBA.md` (antes 4.1) | Ambos | La segunda prueba en sala no repite fallas |
+
+Esfuerzo: ~3–4 días.
+
+---
+
+## Fase 6 · Herramientas para la clase
+
+Objetivo: lo que un profesor usa durante la clase, más allá de mostrar la pantalla.
+
+| # | Tarea | Dónde | Cómo se comprueba |
+|---|---|---|---|
+| 6.1 | **Fotos y PDF desde el celular**: en la página que abre el QR, un botón «Mostrar fotos o PDF» que sube archivos desde el celular a la presentación de la TV (con aprobación en la TV, como desde el PC). Es lo más cercano a «transmitir desde el celular» sin app nueva | TV (página) | Un estudiante muestra una foto de su cuaderno desde su celular |
+| 6.2 | **Pizarra sobre la pantalla**: Ctrl+Alt+D activa una capa transparente en el PC para dibujar, resaltar y borrar; como se dibuja en el PC, se ve en todas las TVs | PC | Se subraya un texto y se ve en la TV |
+| 6.3 | **Temporizador y mensajes en la TV**: cuenta regresiva o un aviso («5 minutos para terminar») encima de lo que se esté mostrando | TV + PC | El temporizador se ve sobre la presentación y sobre la pantalla del PC |
+| 6.4 | **Pasar diapositivas con el control de la TV**: las flechas del control remoto llegan al PC como teclas (solo flechas, Re Pág y Av Pág, aunque el control del PC esté desactivado) | TV + PC | Con el control de la TV se avanza en PowerPoint |
+| 6.5 | **Modo profesor**: los computadores de estudiantes piden mostrar su pantalla y el profesor acepta o cambia desde su PC, no solo desde la TV | TV + PC | El profesor alterna entre dos estudiantes sin tocar la TV |
+
+Esfuerzo: ~2 semanas. 6.1 y 6.3 primero (bajo costo, mucho uso).
+
+---
+
+## Fase 7 · Más emisores y modos de pantalla (por investigar)
+
+| # | Tarea | Riesgo |
+|---|---|---|
+| 7.1 | **Pantalla dividida**: dos computadores a la vez en la misma TV. Requiere dos transmisiones y dos decodificadores de video en la TV; hay que medir si las TVs del colegio lo soportan | Alto |
+| 7.2 | **Extender el escritorio**: la TV como segunda pantalla con una pantalla virtual en Windows (Sunshine puede capturarla) | Medio |
+| 7.3 | **Emisor para macOS y Linux** (Sunshine existe para ambos) | Medio |
+| 7.4 | **Duplicar un celular Android** con una app emisora propia (MediaProjection). Es un proyecto aparte; 6.1 cubre fotos y PDF mientras tanto | Alto |
+
+---
+
+## Fase 8 · Administración para TI
+
+| # | Tarea | Dónde | Cómo se comprueba |
+|---|---|---|---|
+| 8.1 | **Actualizar la app de la TV sin la tienda**: la TV revisa las versiones publicadas y ofrece instalar la nueva (necesita el permiso de instalar apps y la APK firmada de 3.1) | TV | La TV avisa y se actualiza con el control remoto |
+| 8.2 | **Inventario de TVs**: una vista en el PC de TI con todas las TVs del colegio, su versión, sala, estado y última conexión, y la configuración masiva desde ahí | PC | TI ve qué TVs están desactualizadas |
+| 8.3 | **Horario de uso**: la TV puede no aceptar transmisiones fuera del horario de clases, y apagarse o mostrar el protector | TV | A las 20:00 la TV rechaza transmitir |
+| 8.4 | **Registro de uso local** (sin enviar nada a Internet): cuántas veces y cuánto tiempo se usó cada TV, para decidir dónde instalar más | TV | Diagnóstico muestra el uso de la semana |
 
 ---
 
@@ -105,3 +156,6 @@ Esfuerzo: ~3–5 días (sin contar trámites de certificado).
 2. Fase 1 (1.1–1.4) → segunda prueba, idealmente en la red del colegio.
 3. Fase 2: 2.1, 2.2 y 2.5 primero (bajo riesgo, alto impacto); luego 2.3 y 2.4.
 4. Fase 3 cuando se decida instalar en más de una sala.
+5. Después de la prueba real: **5.1 y 5.5**, luego **6.1** (fotos desde el celular) y **6.3** (temporizador), que son baratas y se usan todos los días.
+6. **8.1** apenas exista la APK firmada: evita reinstalar a mano en cada TV.
+7. 6.2, 6.4 y 6.5; por último la fase 7, que necesita investigación y hardware de prueba.
