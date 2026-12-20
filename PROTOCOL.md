@@ -30,6 +30,7 @@ El QR de la TV apunta a `http://<ip>:47900/?k=<clave>`. Es una página HTML sin 
 
 - `roomCode`: el código de sala que muestra la TV (ver más abajo).
 - `screen`: solo durante `streaming`: `live`, `black` o `freeze`.
+- `show`: solo mientras la TV muestra archivos: `{"index": 0, "count": 12, "paused": false, "mine": true}` (`mine`: los envió quien pregunta).
 - La respuesta depende de quién pregunta: el computador que espera aprobación ve `waiting_approval`, y si lo rechazaron ve `idle` con `lastError` durante un minuto.
 
 `state` puede ser:
@@ -98,6 +99,28 @@ La app de Windows lo usa en *Menú → Configurar una TV* y por línea de comand
 ProyectaPC.exe --configure-tv <ip|código> proyecta.json [--name "Sala 3"] [--admin-pin 1357]
 ```
 
+## Mostrar archivos (fotos, PDF y videos)
+
+El computador envía los archivos a la TV y esta los muestra como presentación, sin transmitir la pantalla. Cada página de un PDF es una diapositiva. Con el control remoto: izquierda/derecha para moverse, OK para pausar el avance automático, Atrás para terminar. Al terminar, la TV borra los archivos.
+
+1. `POST /api/v1/show`
+
+   ```json
+   {"sender": "AULA-PC", "interval": 0, "token": "…",
+    "files": [{"name": "clase.pdf", "size": 123456}, {"name": "patio.jpg", "size": 2345678}]}
+   ```
+
+   - Tipos (por la extensión): `jpg`, `jpeg`, `png`, `webp`, `gif`, `bmp`, `pdf`, `mp4`, `m4v`, `webm`, `mkv`, `3gp`.
+   - Hasta 50 archivos, 200 MB cada uno y 500 MB en total. `interval`: `0` (se avanza a mano) o de 3 a 600 segundos.
+   - Sin `token` válido, la TV pregunta en pantalla (hasta un minuto). Si se acepta, la respuesta trae un `token` para no volver a preguntar a ese computador. Olvidar el computador en *Equipos conectados* borra su token.
+   - `200 {"state": "ready", "session": "…", "token": "…"}`; `403` si se rechaza; `409` si la TV está transmitiendo, otro computador está mostrando archivos, o la TV no está en su pantalla de inicio para preguntar.
+
+2. `PUT /api/v1/show/file?s=<session>&i=<n>` con el archivo como cuerpo. `Content-Length` debe ser el tamaño anunciado. Solo lo acepta el computador que abrió la sesión, durante 15 minutos.
+
+3. `POST /api/v1/show/control` con `{"session": "…", "action": "start"}` cuando llegaron todos. Después `{"action": "next" | "prev" | "pause" | "stop"}` (solo el computador que la inició; `409` si ya terminó).
+
+Si un computador pide transmitir su pantalla, la presentación termina.
+
 ## Código de sala
 
 La TV muestra un código de 4 caracteres (por ejemplo `26-TE`) que el computador convierte en la IP de la TV. Codifica las dos últimas partes de la IPv4 (16 bits) más 4 bits de verificación, en base 32 con el alfabeto `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`. El computador completa las dos primeras partes con las de su propia IP, así que sirve cuando ambos están en la misma red /16 o menor. Implementado en `RoomCode.java` y `RoomCode.cs`.
@@ -109,3 +132,4 @@ La TV muestra un código de 4 caracteres (por ejemplo `26-TE`) que el computador
 - El canal de control no está cifrado ni autenticado. Cualquier equipo de la red puede pedir que la TV muestre **su propia** pantalla (que antes debe emparejarse con el PIN), pero no puede hacer que muestre la de otro.
 - Poner en negro, congelar o detener solo lo puede hacer el computador que está transmitiendo.
 - Los ajustes solo cambian con el PIN de administrador o con aprobación en la propia TV.
+- Mostrar archivos requiere aprobación en la TV la primera vez; después, el token que la TV entregó a ese computador. Solo se aceptan fotos, PDF y videos, y se guardan en la caché de la app hasta que termina la presentación.

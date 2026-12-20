@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -19,6 +20,16 @@ public sealed class ReceiverInfo
     [JsonPropertyName("roomCode")] public string? RoomCode { get; set; }
     /// <summary>While streaming: live, black or freeze.</summary>
     [JsonPropertyName("screen")] public string? Screen { get; set; }
+    /// <summary>While the TV shows files: which slide, and whether it is this computer's slideshow.</summary>
+    [JsonPropertyName("show")] public ShowInfo? Show { get; set; }
+}
+
+public sealed class ShowInfo
+{
+    [JsonPropertyName("index")] public int Index { get; set; }
+    [JsonPropertyName("count")] public int Count { get; set; }
+    [JsonPropertyName("paused")] public bool Paused { get; set; }
+    [JsonPropertyName("mine")] public bool Mine { get; set; }
 }
 
 public sealed class ReceiverResponse
@@ -42,6 +53,12 @@ public sealed class ReceiverClient
     private static readonly HttpClient SlowHttp = new(new HttpClientHandler { UseProxy = false })
     {
         Timeout = TimeSpan.FromSeconds(75),
+    };
+
+    // Uploads are limited by the cancellation token of each transfer, not by a fixed timeout
+    private static readonly HttpClient UploadHttp = new(new HttpClientHandler { UseProxy = false })
+    {
+        Timeout = Timeout.InfiniteTimeSpan,
     };
 
     private readonly string _baseUrl;
@@ -93,6 +110,89 @@ public sealed class ReceiverClient
             body = new JsonObject { ["message"] = "Respuesta no válida de la TV" };
         }
         return (resp.StatusCode, body);
+    }
+
+    /// <summary>
+    /// Asks the TV to show files. The first time, someone accepts on the TV (up to a minute) and the
+    /// answer brings a token so that this computer is not asked again.
+    /// </summary>
+    public async Task<(HttpStatusCode Status, JsonObject Body)> StartShowAsync(string senderName,
+        IEnumerable<(string Name, long Size)> files, int intervalSeconds, string? token, CancellationToken ct = default)
+    {
+        var request = new JsonObject
+        {
+            ["sender"] = senderName,
+            ["interval"] = intervalSeconds,
+            ["files"] = new JsonArray(files.Select(f => (JsonNode)new JsonObject { ["name"] = f.Name, ["size"] = f.Size }).ToArray()),
+        };
+        if (!string.IsNullOrEmpty(token))
+        {
+            request["token"] = token;
+        }
+        using var content = new StringContent(request.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+        var resp = await SlowHttp.PostAsync(_baseUrl + "/api/v1/show", content, ct);
+        JsonObject body;
+        try
+        {
+            body = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)) as JsonObject ?? new JsonObject();
+        }
+        catch (JsonException)
+        {
+            body = new JsonObject { ["message"] = "Respuesta no válida de la TV" };
+        }
+        return (resp.StatusCode, body);
+    }
+
+    /// <summary>Sends one file; <paramref name="progress"/> receives the bytes sent so far.</summary>
+    public async Task<(HttpStatusCode Status, ReceiverResponse Body)> UploadFileAsync(string session, int index,
+        string path, IProgress<long>? progress, CancellationToken ct = default)
+    {
+        await using var file = File.OpenRead(path);
+        using var content = new ProgressContent(file, progress);
+        content.Headers.ContentLength = file.Length;
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        var resp = await UploadHttp.PutAsync($"{_baseUrl}/api/v1/show/file?s={Uri.EscapeDataString(session)}&i={index}", content, ct);
+        return (resp.StatusCode, await ReadBody(resp, ct));
+    }
+
+    /// <summary>action: start, next, prev, pause or stop.</summary>
+    public async Task<(HttpStatusCode Status, ReceiverResponse Body)> ShowControlAsync(string session, string action,
+        CancellationToken ct = default)
+    {
+        var resp = await Http.PostAsJsonAsync(_baseUrl + "/api/v1/show/control", new { session, action }, ct);
+        return (resp.StatusCode, await ReadBody(resp, ct));
+    }
+
+    /// <summary>Streams a file and reports how much has been sent.</summary>
+    private sealed class ProgressContent : HttpContent
+    {
+        private readonly Stream _source;
+        private readonly IProgress<long>? _progress;
+
+        public ProgressContent(Stream source, IProgress<long>? progress)
+        {
+            _source = source;
+            _progress = progress;
+        }
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            var buffer = new byte[81920];
+            long sent = 0;
+            int read;
+            while ((read = await _source.ReadAsync(buffer)) > 0)
+            {
+                await stream.WriteAsync(buffer.AsMemory(0, read));
+                sent += read;
+                _progress?.Report(sent);
+            }
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = _source.Length;
+            return true;
+        }
     }
 
     private static async Task<ReceiverResponse> ReadBody(HttpResponseMessage resp, CancellationToken ct)

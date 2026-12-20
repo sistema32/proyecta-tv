@@ -45,6 +45,55 @@ code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H 'Content-T
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:47900/nothing)
 [ "$code" = 404 ] || fail "Unknown path answered $code, expected 404"
 
+# Slideshow: a picture and a two-page PDF (3 slides)
+python3 -I tools/ci/make_show_files.py "$OUT/files"
+png_size=$(stat -c%s "$OUT/files/foto.png")
+pdf_size=$(stat -c%s "$OUT/files/clase.pdf")
+# The first time, the TV asks; "No mostrar" has the focus, "Mostrar" is to its right
+curl -s --max-time 70 -X POST -H 'Content-Type: application/json' \
+  -d "{\"sender\":\"CI\",\"files\":[{\"name\":\"foto.png\",\"size\":$png_size},{\"name\":\"clase.pdf\",\"size\":$pdf_size}]}" \
+  http://127.0.0.1:47900/api/v1/show > "$OUT/show.json" &
+ask=$!
+sleep 5
+adb exec-out screencap -p > "$OUT/show-ask.png"
+adb shell input keyevent KEYCODE_DPAD_RIGHT
+sleep 1
+adb shell input keyevent KEYCODE_DPAD_CENTER
+wait "$ask" || true
+echo "show: $(cat "$OUT/show.json")"
+session=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("session", ""))' "$OUT/show.json" 2>/dev/null || true)
+if [ -z "$session" ]; then
+  echo "::warning::Could not accept the files with the remote in the emulator; slideshow not tested"
+else
+  base="http://127.0.0.1:47900/api/v1/show"
+  curl -sf --max-time 20 -X PUT --data-binary @"$OUT/files/foto.png" "$base/file?s=$session&i=0" > /dev/null || fail "Upload of the picture failed"
+  curl -sf --max-time 20 -X PUT --data-binary @"$OUT/files/clase.pdf" "$base/file?s=$session&i=1" > /dev/null || fail "Upload of the PDF failed"
+  curl -sf --max-time 5 -X POST -H 'Content-Type: application/json' -d "{\"session\":\"$session\",\"action\":\"start\"}" \
+    "$base/control" > /dev/null || fail "The slideshow did not start"
+  sleep 5
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info > "$OUT/info-show.json"
+  echo "info while showing: $(cat "$OUT/info-show.json")"
+  python3 - "$OUT/info-show.json" <<'PY' || fail "The TV does not report the slideshow (expected 3 slides)"
+import json, sys
+show = json.load(open(sys.argv[1]))["show"]
+assert show["count"] == 3 and show["index"] == 0 and show["mine"], show
+PY
+  adb exec-out screencap -p > "$OUT/show-1-picture.png"
+  curl -sf --max-time 5 -X POST -H 'Content-Type: application/json' -d "{\"session\":\"$session\",\"action\":\"next\"}" "$base/control" > /dev/null
+  sleep 2
+  adb exec-out screencap -p > "$OUT/show-2-pdf.png"
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"index":1' || fail "Next did not move to the PDF"
+  adb shell input keyevent KEYCODE_DPAD_RIGHT
+  sleep 2
+  adb exec-out screencap -p > "$OUT/show-3-pdf-page2.png"
+  curl -sf --max-time 5 -X POST -H 'Content-Type: application/json' -d "{\"session\":\"$session\",\"action\":\"stop\"}" "$base/control" > /dev/null
+  sleep 2
+  if curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"show"'; then
+    fail "The slideshow did not end"
+  fi
+  echo "Slideshow passed"
+fi
+
 # A cast request to a PC that is not there must end in an error screen, not a crash
 curl -s --max-time 10 -X POST -H 'Content-Type: application/json' \
   -d '{"sender":"CI","port":47989}' http://127.0.0.1:47900/api/v1/cast > "$OUT/cast.json" || true

@@ -63,6 +63,7 @@ import org.json.JSONObject;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.NetworkInterface;
@@ -197,6 +198,11 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         // A receiver sitting on a wall should not let the TV go to sleep
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        // Files left from a slideshow that did not end normally (the app was closed)
+        if (!SlideshowActivity.State.active) {
+            ShowSession.deleteTree(new File(getCacheDir(), "show"));
+        }
+
         receiverPrefs = new ReceiverPrefs(this);
         receiverPrefs.applyProductivityDefaultsOnce();
 
@@ -315,6 +321,167 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
 
     // ---- ControlServer.Handler (called on network threads) ----
 
+    // ---- Showing files (pictures, PDF, videos) ----
+
+    private ShowSession showSession;
+
+    @Override
+    public ControlServer.Response onShow(InetAddress sender, JSONObject request) {
+        final String host = sender.getHostAddress();
+        final ShowRequest show;
+        try {
+            show = ShowRequest.parse(request, host);
+        } catch (IllegalArgumentException e) {
+            return ControlServer.Response.of(400, "error", e.getMessage());
+        }
+        synchronized (stateLock) {
+            if (state != State.IDLE) {
+                return ControlServer.Response.of(409, "busy", getString(R.string.show_busy_streaming));
+            }
+            if (SlideshowActivity.State.active && !host.equals(SlideshowActivity.State.host)) {
+                return ControlServer.Response.of(409, "busy", getString(R.string.show_busy_other));
+            }
+        }
+
+        String newToken = null;
+        if (receiverPrefs.showTokenSender(show.token) == null) {
+            // First time for this computer: someone in the room accepts with the remote
+            synchronized (stateLock) {
+                if (!resumed) {
+                    return ControlServer.Response.of(409, "busy", getString(R.string.show_needs_home));
+                }
+            }
+            if (!askOnScreen(getString(R.string.show_ask_title),
+                    getString(R.string.show_ask_message, show.sender, show.items.size()),
+                    getString(R.string.show_accept), getString(R.string.show_reject))) {
+                return ControlServer.Response.of(403, "error", getString(R.string.show_rejected));
+            }
+            newToken = receiverPrefs.issueShowToken(show.sender);
+        }
+
+        ShowSession session = new ShowSession(host, show, new File(getCacheDir(), "show"),
+                System.currentTimeMillis());
+        synchronized (stateLock) {
+            if (showSession != null && !showSession.started) {
+                showSession.delete();
+            }
+            showSession = session;
+        }
+        JSONObject o = new JSONObject();
+        try {
+            o.put("state", "ready");
+            o.put("session", session.id);
+            if (newToken != null) {
+                o.put("token", newToken);
+            }
+        } catch (JSONException ignored) {}
+        return new ControlServer.Response(200, o);
+    }
+
+    /** The upload session this computer may use, or null. */
+    private ShowSession sessionFor(String host, String id) {
+        synchronized (stateLock) {
+            ShowSession s = showSession;
+            if (s == null || !s.id.equals(id) || !s.host.equals(host)) {
+                return null;
+            }
+            if (s.isExpired(System.currentTimeMillis()) && !s.started) {
+                s.delete();
+                showSession = null;
+                return null;
+            }
+            return s;
+        }
+    }
+
+    @Override
+    public ControlServer.Response onShowFile(InetAddress sender, String sessionId, int index, InputStream in, long length) {
+        ShowSession s = sessionFor(sender.getHostAddress(), sessionId);
+        if (s == null || s.started) {
+            return ControlServer.Response.of(404, "error", "No upload in progress for this computer");
+        }
+        try {
+            s.receive(index, in, length);
+        } catch (IllegalArgumentException e) {
+            return ControlServer.Response.of(400, "error", e.getMessage());
+        } catch (IOException e) {
+            LimeLog.warning("Upload failed: " + e);
+            return ControlServer.Response.of(500, "error", getString(R.string.show_upload_failed));
+        }
+        return ControlServer.Response.of(200, "received", null);
+    }
+
+    @Override
+    public ControlServer.Response onShowControl(InetAddress sender, JSONObject request) {
+        String host = sender.getHostAddress();
+        String action = request.optString("action", "");
+        if (action.equals("start")) {
+            final ShowSession s = sessionFor(host, request.optString("session", ""));
+            if (s == null) {
+                return ControlServer.Response.of(404, "error", "No upload in progress for this computer");
+            }
+            if (!s.isComplete()) {
+                return ControlServer.Response.of(409, "error", getString(R.string.show_missing));
+            }
+            synchronized (stateLock) {
+                if (state != State.IDLE) {
+                    return ControlServer.Response.of(409, "busy", getString(R.string.show_busy_streaming));
+                }
+                s.started = true;
+            }
+            int n = s.request.items.size();
+            String[] paths = new String[n];
+            String[] kinds = new String[n];
+            String[] names = new String[n];
+            for (int i = 0; i < n; i++) {
+                paths[i] = s.fileFor(i).getAbsolutePath();
+                kinds[i] = s.request.items.get(i).kind.name();
+                names[i] = s.request.items.get(i).name;
+            }
+            final Intent intent = new Intent(this, SlideshowActivity.class)
+                    .putExtra(SlideshowActivity.EXTRA_PATHS, paths)
+                    .putExtra(SlideshowActivity.EXTRA_KINDS, kinds)
+                    .putExtra(SlideshowActivity.EXTRA_NAMES, names)
+                    .putExtra(SlideshowActivity.EXTRA_INTERVAL, s.request.intervalSeconds)
+                    .putExtra(SlideshowActivity.EXTRA_DIR, s.dir.getAbsolutePath())
+                    .putExtra(SlideshowActivity.EXTRA_HOST, host)
+                    .putExtra(SlideshowActivity.EXTRA_SESSION, s.id);
+            runOnUiThread(() -> {
+                stopSlideshow();
+                hideScreensaver();
+                startActivity(intent);
+            });
+            DiagnosticsLog.event("Slideshow from " + s.request.sender + ": " + n + " file(s)");
+            return ControlServer.Response.of(200, "showing", null);
+        }
+        if (!action.equals("next") && !action.equals("prev") && !action.equals("pause") && !action.equals("stop")) {
+            return ControlServer.Response.of(400, "error", "action must be start, next, prev, pause or stop");
+        }
+        if (!SlideshowActivity.State.active || !host.equals(SlideshowActivity.State.host)) {
+            return ControlServer.Response.of(409, "idle", getString(R.string.show_not_showing));
+        }
+        sendSlideshowAction(action);
+        return ControlServer.Response.of(200, "showing", null);
+    }
+
+    private void sendSlideshowAction(String action) {
+        String session = SlideshowActivity.State.session;
+        if (session == null) {
+            return;
+        }
+        sendBroadcast(new Intent(SlideshowActivity.ACTION_CONTROL)
+                .setPackage(getPackageName())
+                .putExtra(SlideshowActivity.EXTRA_SESSION, session)
+                .putExtra(SlideshowActivity.EXTRA_ACTION, action));
+    }
+
+    /** Ends the slideshow on screen, if any (for example when a computer starts casting). */
+    private void stopSlideshow() {
+        if (SlideshowActivity.State.active) {
+            sendSlideshowAction("stop");
+        }
+    }
+
     @Override
     public JSONObject onInfo(InetAddress sender) {
         JSONObject o = new JSONObject();
@@ -342,6 +509,14 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                     }
                     if (state == State.STREAMING) {
                         o.put("screen", screenMode);
+                    }
+                    if (SlideshowActivity.State.active) {
+                        JSONObject show = new JSONObject();
+                        show.put("index", SlideshowActivity.State.index);
+                        show.put("count", SlideshowActivity.State.count);
+                        show.put("paused", SlideshowActivity.State.paused);
+                        show.put("mine", host.equals(SlideshowActivity.State.host));
+                        o.put("show", show);
                     }
                 }
             }
@@ -742,6 +917,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         String failure;
         try {
             showConnecting(getString(R.string.receiver_status_connecting, senderName));
+            runOnUiThread(this::stopSlideshow);
 
             ComputerDetails pc = addOrRefresh(host, httpPort);
             if (pc == null) {
@@ -1358,6 +1534,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 .setPositiveButton(R.string.devices_forget_button, (dialog, which) -> {
                     history.forget(computer.uuid);
                     receiverPrefs.savePcHistory(history);
+                    // Its key for showing files goes too
+                    receiverPrefs.removeShowTokens(name);
+                    receiverPrefs.removeShowTokens(computer.name);
                     if (managerBinder != null) {
                         managerBinder.removeComputer(computer);
                     } else {

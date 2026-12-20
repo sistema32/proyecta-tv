@@ -143,4 +143,18 @@
     <string name="config_admin_pin_removed">PIN de administrador: se quita</string>
     <string name="screensaver_hint">Presiona cualquier botón</string>
     <string name="web_code">Código de sala: %1$s</string>
+    <string name="show_ask_title">¿Mostrar archivos en esta TV?</string>
+    <string name="show_ask_message">%1$s quiere mostrar %2$d archivo(s) aquí: fotos, PDF o videos. Si aceptas, este computador podrá volver a mostrar archivos sin preguntar.</string>
+    <string name="show_accept">Mostrar</string>
+    <string name="show_reject">No mostrar</string>
+    <string name="show_rejected">La TV no aceptó los archivos.</string>
+    <string name="show_busy_streaming">La TV está mostrando la pantalla de un computador. Detén la transmisión primero.</string>
+    <string name="show_busy_other">Otro computador está mostrando archivos en esta TV.</string>
+    <string name="show_needs_home">Abre la pantalla de inicio de Proyecta TV en la TV para aceptar los archivos.</string>
+    <string name="show_missing">Todavía no llegan todos los archivos.</string>
+    <string name="show_upload_failed">No se pudo guardar el archivo en la TV (¿le falta espacio?).</string>
+    <string name="show_not_showing">La TV no está mostrando archivos de este computador.</string>
+    <string name="show_paused">en pausa</string>
+    <string name="show_cannot_open">No se pudo abrir %1$s.</string>
+    <string name="show_cannot_play">Esta TV no puede reproducir %1$s.</string>
 </resources>

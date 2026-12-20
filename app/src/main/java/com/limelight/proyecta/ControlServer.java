@@ -30,6 +30,9 @@ import java.util.Locale;
  *   POST /api/v1/stop    -> stop the current stream
  *   POST /api/v1/screen  -> black out or freeze the TV picture (current sender only)
  *   POST /api/v1/config  -> change the TV's settings (administrator PIN or approval on the TV)
+ *   POST /api/v1/show    -> ask to show files (pictures, PDF, videos); approval on the TV the first time
+ *   PUT  /api/v1/show/file?s=SESSION&i=INDEX -> the bytes of one file (raw body)
+ *   POST /api/v1/show/control -> start, next, prev, pause or stop the slideshow
  *
  * The TV always connects to the IP address the request came from, never to an
  * address taken from the request body, so a sender cannot point the TV at a
@@ -41,6 +44,8 @@ public class ControlServer {
     private static final int MAX_HEADER_BYTES = 8 * 1024;
     private static final int MAX_BODY_BYTES = 16 * 1024;
     private static final int SOCKET_TIMEOUT_MS = 5000;
+    // Uploads can stall for a moment on busy Wi-Fi
+    private static final int UPLOAD_TIMEOUT_MS = 30000;
 
     public interface Handler {
         JSONObject onInfo(InetAddress sender);
@@ -50,6 +55,19 @@ public class ControlServer {
         Response onStop(InetAddress sender);
         Response onScreen(InetAddress sender, JSONObject request);
         Response onConfig(InetAddress sender, JSONObject request);
+
+        default Response onShow(InetAddress sender, JSONObject request) {
+            return Response.of(404, "error", "Not found");
+        }
+
+        /** Reads exactly length bytes of one file from in. */
+        default Response onShowFile(InetAddress sender, String session, int index, InputStream in, long length) {
+            return Response.of(404, "error", "Not found");
+        }
+
+        default Response onShowControl(InetAddress sender, JSONObject request) {
+            return Response.of(404, "error", "Not found");
+        }
     }
 
     public static class Response {
@@ -182,27 +200,54 @@ public class ControlServer {
                 path = path.substring(0, queryIdx);
             }
 
-            int contentLength = 0;
+            long contentLength = 0;
+            boolean expectContinue = false;
             for (int i = 1; i < lines.length; i++) {
                 int colon = lines[i].indexOf(':');
+                if (colon > 0 && lines[i].substring(0, colon).trim().equalsIgnoreCase("Expect")
+                        && lines[i].substring(colon + 1).trim().equalsIgnoreCase("100-continue")) {
+                    expectContinue = true;
+                }
                 if (colon > 0 && lines[i].substring(0, colon).trim().equalsIgnoreCase("Content-Length")) {
                     try {
-                        contentLength = Integer.parseInt(lines[i].substring(colon + 1).trim());
+                        contentLength = Long.parseLong(lines[i].substring(colon + 1).trim());
                     } catch (NumberFormatException e) {
                         writeResponse(out, Response.of(400, "error", "Bad Content-Length"));
                         return;
                     }
                 }
             }
+            InetAddress sender = client.getInetAddress();
+            // A file for the slideshow: the body is the file itself, read straight to storage
+            if (path.equals("/api/v1/show/file") && method.equals("PUT")) {
+                Response response;
+                String index = queryParam(query, "i");
+                if (contentLength <= 0 || !index.matches("[0-9]{1,3}")) {
+                    response = Response.of(400, "error", "Needs ?s=SESSION&i=INDEX and a body");
+                } else {
+                    client.setSoTimeout(UPLOAD_TIMEOUT_MS);
+                    if (expectContinue) {
+                        // Some clients wait for this before sending a large body
+                        out.write("HTTP/1.1 100 Continue\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+                        out.flush();
+                    }
+                    response = handler.onShowFile(sender, queryParam(query, "s"), Integer.parseInt(index),
+                            in, contentLength);
+                }
+                DiagnosticsLog.request(sender.getHostAddress(), method, path, response.status);
+                writeResponse(out, response);
+                return;
+            }
             if (contentLength < 0 || contentLength > MAX_BODY_BYTES) {
                 writeResponse(out, Response.of(413, "error", "Body too large"));
                 return;
             }
 
-            byte[] bodyBytes = new byte[contentLength];
+            int length = (int) contentLength;
+            byte[] bodyBytes = new byte[length];
             int read = 0;
-            while (read < contentLength) {
-                int r = in.read(bodyBytes, read, contentLength - read);
+            while (read < length) {
+                int r = in.read(bodyBytes, read, length - read);
                 if (r < 0) {
                     break;
                 }
@@ -219,7 +264,6 @@ public class ControlServer {
                 }
             }
 
-            InetAddress sender = client.getInetAddress();
             Response response;
             if (path.equals("/") && method.equals("GET")) {
                 response = Response.html(handler.onWebPage());
@@ -235,6 +279,10 @@ public class ControlServer {
                 response = handler.onScreen(sender, body);
             } else if (path.equals("/api/v1/config") && method.equals("POST")) {
                 response = handler.onConfig(sender, body);
+            } else if (path.equals("/api/v1/show") && method.equals("POST")) {
+                response = handler.onShow(sender, body);
+            } else if (path.equals("/api/v1/show/control") && method.equals("POST")) {
+                response = handler.onShowControl(sender, body);
             } else {
                 response = Response.of(404, "error", "Not found");
             }
@@ -323,6 +371,7 @@ public class ControlServer {
             case 409: return "Conflict";
             case 413: return "Payload Too Large";
             case 429: return "Too Many Requests";
+            case 500: return "Internal Server Error";
             case 503: return "Service Unavailable";
             default: return "Status";
         }

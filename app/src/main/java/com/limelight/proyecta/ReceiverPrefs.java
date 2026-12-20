@@ -63,6 +63,7 @@ public class ReceiverPrefs {
     private static final String KEY_LOCATION_ASKED = "location_asked";
     private static final String KEY_PC_HISTORY = "pc_history";
     private static final String KEY_PC_FORGOTTEN = "pc_forgotten";
+    private static final String KEY_SHOW_TOKENS = "show_tokens";
     private static final String KEY_ADMIN_HASH = "admin_pin_hash";
     private static final String KEY_ADMIN_SALT = "admin_pin_salt";
 
@@ -187,6 +188,54 @@ public class ReceiverPrefs {
                 .putString(KEY_PC_HISTORY, history.pcsJson())
                 .putString(KEY_PC_FORGOTTEN, history.forgottenJson())
                 .apply();
+    }
+
+    // ---- Computers allowed to show files without asking (after the first approval) ----
+
+    private org.json.JSONObject showTokens() {
+        try {
+            return new org.json.JSONObject(prefs.getString(KEY_SHOW_TOKENS, "{}"));
+        } catch (org.json.JSONException e) {
+            return new org.json.JSONObject();
+        }
+    }
+
+    /** Gives a computer a key so it can show files again without asking on the TV. */
+    public synchronized String issueShowToken(String sender) {
+        org.json.JSONObject tokens = showTokens();
+        String token = ShowSession.randomHex(24);
+        try {
+            tokens.put(token, sender);
+        } catch (org.json.JSONException ignored) {
+            // cannot happen
+        }
+        prefs.edit().putString(KEY_SHOW_TOKENS, tokens.toString()).apply();
+        return token;
+    }
+
+    /** The computer a key was given to, or null when the key is unknown. */
+    public synchronized String showTokenSender(String token) {
+        if (token == null || !token.matches("[0-9a-f]{48}")) {
+            return null;
+        }
+        String sender = showTokens().optString(token, "");
+        return sender.isEmpty() ? null : sender;
+    }
+
+    /** Forgetting a computer also takes away its key for showing files. */
+    public synchronized void removeShowTokens(String sender) {
+        org.json.JSONObject tokens = showTokens();
+        java.util.List<String> remove = new java.util.ArrayList<>();
+        for (java.util.Iterator<String> it = tokens.keys(); it.hasNext(); ) {
+            String t = it.next();
+            if (tokens.optString(t, "").equalsIgnoreCase(sender)) {
+                remove.add(t);
+            }
+        }
+        for (String t : remove) {
+            tokens.remove(t);
+        }
+        prefs.edit().putString(KEY_SHOW_TOKENS, tokens.toString()).apply();
     }
 
     // ---- Administrator PIN (protects settings on the TV and remote configuration) ----

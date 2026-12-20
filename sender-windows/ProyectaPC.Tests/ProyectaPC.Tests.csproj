@@ -19,6 +19,7 @@
     <Compile Include="..\ProyectaPC\Services\AppSettings.cs" Link="Services\AppSettings.cs" />
     <Compile Include="..\ProyectaPC\Services\TvMemory.cs" Link="Services\TvMemory.cs" />
     <Compile Include="..\ProyectaPC\Services\TvLocator.cs" Link="Services\TvLocator.cs" />
+    <Compile Include="..\ProyectaPC\Services\ShowFiles.cs" Link="Services\ShowFiles.cs" />
     <None Include="..\..\tests\roomcode-vectors.txt" Link="roomcode-vectors.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

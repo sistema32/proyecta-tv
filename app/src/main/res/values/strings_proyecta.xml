@@ -143,4 +143,18 @@
     <string name="config_admin_pin_removed">Administrator PIN: removed</string>
     <string name="screensaver_hint">Press any button</string>
     <string name="web_code">Room code: %1$s</string>
+    <string name="show_ask_title">Show files on this TV?</string>
+    <string name="show_ask_message">%1$s wants to show %2$d file(s) here: pictures, PDF or videos. If you accept, this computer can show files again without asking.</string>
+    <string name="show_accept">Show</string>
+    <string name="show_reject">Do not show</string>
+    <string name="show_rejected">The TV did not accept the files.</string>
+    <string name="show_busy_streaming">The TV is showing a computer screen. Stop casting first.</string>
+    <string name="show_busy_other">Another computer is showing files on this TV.</string>
+    <string name="show_needs_home">Open the Proyecta TV home screen on the TV to accept the files.</string>
+    <string name="show_missing">Not all files have arrived yet.</string>
+    <string name="show_upload_failed">The file could not be saved on the TV (is it out of space?).</string>
+    <string name="show_not_showing">The TV is not showing files from this computer.</string>
+    <string name="show_paused">paused</string>
+    <string name="show_cannot_open">%1$s could not be opened.</string>
+    <string name="show_cannot_play">%1$s cannot be played on this TV.</string>
 </resources>

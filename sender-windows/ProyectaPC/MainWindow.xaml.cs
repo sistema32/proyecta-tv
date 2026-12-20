@@ -707,6 +707,7 @@ public partial class MainWindow : Window
 
     private void UpdateCastButton()
     {
+        BtnFiles.IsEnabled = _selected != null && _selected.Online && !_busy;
         TxtCastButton.Text = "Transmitir";
         if (_castingTo.Count > 0)
         {
@@ -766,6 +767,69 @@ public partial class MainWindow : Window
                 : "Lista para transmitir";
         }
         BtnCast.IsEnabled = _selected != null && _sunshineStatus == SunshineStatus.Ready;
+    }
+
+    // ---- Showing files ----
+
+    private async void Files_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Elige fotos, PDF o videos para mostrar en la TV",
+            Multiselect = true,
+            Filter = ShowFiles.DialogFilter,
+        };
+        if (dialog.ShowDialog(this) == true)
+        {
+            await ShowFilesAsync(dialog.FileNames);
+        }
+    }
+
+    private void Window_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void Window_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
+        {
+            await ShowFilesAsync(paths.Where(System.IO.File.Exists));
+        }
+    }
+
+    private async Task ShowFilesAsync(IEnumerable<string> paths)
+    {
+        if (_selected == null || _busy)
+        {
+            MessageBox.Show(this, "Elige primero la TV donde quieres mostrar los archivos.", "Mostrar archivos",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var tv = _selected;
+        var files = ShowFiles.Check(paths, p => new System.IO.FileInfo(p).Length, out var error);
+        if (error != null)
+        {
+            MessageBox.Show(this, error, "Mostrar archivos", MessageBoxButton.OK,
+                files.Count == 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+        }
+        if (files.Count == 0)
+        {
+            return;
+        }
+        if (IsCasting(tv))
+        {
+            if (MessageBox.Show(this, $"Para mostrar archivos en {tv.Name} hay que dejar de transmitir la pantalla ahí. ¿Detener la transmisión?",
+                    "Mostrar archivos", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+            await StopOnAsync(tv);
+            // Give the TV a moment to go back to its home screen
+            await Task.Delay(1500);
+        }
+        new ShowFilesWindow(this, tv, _settings, files).ShowDialog();
     }
 
     private void SetProgress(string title, string detail)

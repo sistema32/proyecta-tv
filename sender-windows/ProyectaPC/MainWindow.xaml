@@ -4,7 +4,8 @@
         Title="Proyecta" Width="980" Height="660" MinWidth="820" MinHeight="560"
         WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize"
         Background="{StaticResource Bg}" Foreground="White" FontFamily="Segoe UI"
-        Icon="Assets/proyecta.ico">
+        Icon="Assets/proyecta.ico"
+        AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="60" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" />
     </WindowChrome.WindowChrome>
@@ -102,6 +103,10 @@
                                 <TextBlock x:Name="TxtCastButton" Text="Transmitir" Margin="10,0,0,0" />
                             </StackPanel>
                         </Button>
+                        <!-- Pictures, PDF and videos shown on the TV as a slideshow (files can also be dropped on the window) -->
+                        <Button x:Name="BtnFiles" Style="{StaticResource PillButton}" Click="Files_Click" Margin="0,10,0,0"
+                                Padding="8,7" FontSize="13" Background="#2A3440" Content="Mostrar fotos, PDF o videos"
+                                ToolTip="También puedes arrastrar archivos a esta ventana" IsEnabled="False" />
                         <Button x:Name="BtnStop" Style="{StaticResource PillButton}" Click="Stop_Click"
                                 Background="#E5484D" Visibility="Collapsed" Content="Detener" />
                         <!-- While casting: hide or freeze what the class sees (Ctrl+Alt+B / Ctrl+Alt+F) -->

@@ -19,6 +19,8 @@ public sealed class KnownTv
     /// <summary>The name this TV was paired under in Sunshine, used to unpair it.</summary>
     public string? SunshineName { get; set; }
     public DateTime? LastUsed { get; set; }
+    /// <summary>Given by the TV the first time it accepted files from this computer; then it does not ask again.</summary>
+    public string? FileToken { get; set; }
 }
 
 /// <summary>
