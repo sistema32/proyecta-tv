@@ -824,13 +824,16 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
                 12, SenderUi.SECONDARY);
         label.setTypeface(Typeface.DEFAULT_BOLD);
         label.setLetterSpacing(0.1f);
+        label.setGravity(Gravity.CENTER);
         counter.addView(label);
         counterText = ui.text("1", 76, SenderUi.WHITE);
         counterText.setTypeface(Typeface.DEFAULT_BOLD);
         counterText.setIncludeFontPadding(false);
         counterText.setPadding(0, ui.dp(8), 0, 0);
+        counterText.setGravity(Gravity.CENTER);
         counter.addView(counterText);
         ofText = ui.text("", 17, SenderUi.SECONDARY);
+        ofText.setGravity(Gravity.CENTER);
         counter.addView(ofText);
         column.addView(counter, SenderUi.matchWidth(ui.dp(14)));
 
@@ -859,9 +862,11 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
         ui.makeTouchable(b, color, 24, 0, click);
         TextView a = ui.text(arrow, 36, SenderUi.WHITE);
         a.setIncludeFontPadding(false);
+        a.setGravity(Gravity.CENTER);
         b.addView(a);
         TextView t = ui.strong(label, 16, SenderUi.WHITE);
         t.setPadding(0, ui.dp(6), 0, 0);
+        t.setGravity(Gravity.CENTER);
         b.addView(t);
         b.setContentDescription(label);
         return b;
