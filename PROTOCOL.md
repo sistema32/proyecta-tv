@@ -9,6 +9,10 @@ El receptor (la TV) expone un servidor HTTP/1.1 simple en el **puerto TCP 47900*
 - Puerto: el del servidor de control
 - Registros TXT: `id` (identificador estable de la TV), `v` (versión del protocolo, `1`), `api` (puerto de control)
 
+## `GET /`
+
+Página HTML con instrucciones para conectarse. Es la que se abre al escanear el código QR que muestra la TV.
+
 ## `GET /api/v1/info`
 
 ```json
@@ -43,7 +47,7 @@ Respuestas:
 - `409 {"state":"busy"}`: otro emisor se está conectando o emparejando.
 - `503`: la TV aún está iniciando.
 
-Si la TV ya muestra otro computador, la nueva solicitud lo reemplaza. (Pendiente: pedir confirmación en la TV.)
+Si la TV ya muestra otro computador, responde `409 busy`, salvo que en la TV se haya activado *Ajustes → Otro computador puede reemplazar la transmisión*. El mismo computador que está transmitiendo siempre puede volver a conectarse.
 
 ## `POST /api/v1/stop`
 

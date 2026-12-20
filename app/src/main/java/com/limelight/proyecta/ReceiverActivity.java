@@ -5,6 +5,8 @@ import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.text.InputType;
@@ -12,6 +14,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import com.limelight.LimeLog;
@@ -27,6 +30,12 @@ import com.limelight.preferences.StreamSettings;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.UiHelper;
 
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.WriterException;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -34,7 +43,9 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Home screen of the receiver: shows the room name and address, waits for a
@@ -56,6 +67,13 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private TextView addressView;
     private TextView statusView;
     private TextView pinView;
+    private TextView pinLabelView;
+    private TextView step3View;
+    private View stepsView;
+    private View pinPanel;
+    private View networkDot;
+    private ImageView qrView;
+    private String qrContent;
 
     private final Object stateLock = new Object();
     private State state = State.IDLE;
@@ -101,6 +119,12 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         addressView = findViewById(R.id.receiver_address);
         statusView = findViewById(R.id.receiver_status);
         pinView = findViewById(R.id.receiver_pin);
+        pinLabelView = findViewById(R.id.receiver_pin_label);
+        step3View = findViewById(R.id.receiver_step3);
+        stepsView = findViewById(R.id.receiver_steps);
+        pinPanel = findViewById(R.id.receiver_pin_panel);
+        networkDot = findViewById(R.id.receiver_network_dot);
+        qrView = findViewById(R.id.receiver_qr);
 
         Button renameButton = findViewById(R.id.receiver_rename);
         Button settingsButton = findViewById(R.id.receiver_settings);
@@ -115,7 +139,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         settingsButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startActivity(new Intent(ReceiverActivity.this, StreamSettings.class));
+                showSettingsDialog();
             }
         });
         advancedButton.setOnClickListener(new View.OnClickListener() {
@@ -138,9 +162,10 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             controlServer = null;
         }
 
-        nameView.setText(receiverPrefs.getName());
+        updateName(receiverPrefs.getName());
         refreshAddress();
         showIdle();
+        renameButton.requestFocus();
     }
 
     @Override
@@ -202,6 +227,34 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     }
 
     @Override
+    public String onWebPage() {
+        String name = html(receiverPrefs.getName());
+        String state;
+        synchronized (stateLock) {
+            state = this.state.name().toLowerCase(java.util.Locale.ROOT);
+        }
+        String address = html(qrContent != null ? qrContent : "");
+        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" +
+                "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+                "<title>" + html(getString(R.string.web_title, receiverPrefs.getName())) + "</title>" +
+                "<style>body{font-family:system-ui,sans-serif;background:#101418;color:#e6e9ec;" +
+                "margin:0;padding:24px;line-height:1.5}h1{color:#fff;font-size:1.6em}" +
+                "ol{padding-left:1.2em}li{margin:.6em 0}.m{color:#9aa4ae}</style></head><body>" +
+                "<h1>" + html(getString(R.string.web_title, receiverPrefs.getName())) + "</h1>" +
+                "<p>" + html(getString(R.string.web_intro)) + "</p><ol>" +
+                "<li>" + html(getString(R.string.web_step1)) +
+                " <a style=\"color:#6ea8ff\" href=\"https://github.com/LizardByte/Sunshine/releases\">Sunshine</a></li>" +
+                "<li>" + html(getString(R.string.web_step2)) + "</li>" +
+                "<li>" + html(getString(R.string.web_step3, receiverPrefs.getName())) + "</li></ol>" +
+                "<p class=\"m\">" + html(getString(R.string.web_address, address)) + "<br>" +
+                html(getString(R.string.web_state, state)) + "</p></body></html>";
+    }
+
+    private static String html(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    }
+
+    @Override
     public ControlServer.Response onCast(InetAddress sender, JSONObject request) {
         if (!(sender instanceof Inet4Address) && sender.isLinkLocalAddress()) {
             return ControlServer.Response.of(400, "error", "Link-local IPv6 senders are not supported");
@@ -224,6 +277,10 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 return ControlServer.Response.of(409, "busy", "Another sender is connecting");
             }
             takeOver = state == State.STREAMING;
+            if (takeOver && !receiverPrefs.isTakeoverAllowed()
+                    && !host.equals(streamingHost)) {
+                return ControlServer.Response.of(409, "busy", getString(R.string.receiver_status_busy));
+            }
             state = State.CONNECTING;
             lastError = null;
         }
@@ -316,7 +373,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    pinView.setVisibility(View.GONE);
+                    pinPanel.setVisibility(View.GONE);
+                    stepsView.setVisibility(View.VISIBLE);
                     startActivity(intent);
                 }
             });
@@ -409,35 +467,80 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             state = State.IDLE;
             streamingHost = null;
         }
-        showStatus(message, null);
+        showStatus(message, null, true);
     }
 
     private void showIdle() {
-        showStatus(getString(R.string.receiver_status_idle), null);
+        showStatus(getString(R.string.receiver_status_idle), null, false);
     }
 
     private void showStatus(final String status, final String pin) {
+        showStatus(status, pin, false);
+    }
+
+    /** With a PIN the instructions are replaced by the PIN panel; otherwise the steps are shown. */
+    private void showStatus(final String status, final String pin, final boolean isError) {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                statusView.setText(status);
                 if (pin != null) {
+                    pinLabelView.setText(status);
                     pinView.setText(pin);
-                    pinView.setVisibility(View.VISIBLE);
+                    pinPanel.setVisibility(View.VISIBLE);
+                    stepsView.setVisibility(View.GONE);
+                    statusView.setVisibility(View.GONE);
                 } else {
-                    pinView.setVisibility(View.GONE);
+                    pinPanel.setVisibility(View.GONE);
+                    stepsView.setVisibility(View.VISIBLE);
+                    statusView.setVisibility(View.VISIBLE);
+                    statusView.setText(status);
+                    statusView.setTextColor(isError ? 0xFFFF8A80 : 0xFF9AA4AE);
                 }
             }
         });
+    }
+
+    private void updateName(String name) {
+        nameView.setText(name);
+        step3View.setText(getString(R.string.receiver_step3, name));
     }
 
     private void refreshAddress() {
         String ip = localIpv4Address();
         if (ip == null) {
             addressView.setText(R.string.receiver_no_network);
+            networkDot.setVisibility(View.INVISIBLE);
+            qrContent = null;
+            qrView.setImageDrawable(null);
         } else {
             int port = controlServer != null ? controlServer.getPort() : ControlServer.DEFAULT_PORT;
             addressView.setText(getString(R.string.receiver_address, ip + ":" + port));
+            networkDot.setVisibility(View.VISIBLE);
+            String content = "http://" + ip + ":" + port + "/";
+            if (!content.equals(qrContent)) {
+                qrContent = content;
+                qrView.setImageBitmap(createQr(content, 360));
+            }
+        }
+    }
+
+    private static Bitmap createQr(String content, int size) {
+        try {
+            Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
+            hints.put(EncodeHintType.MARGIN, 0);
+            BitMatrix m = new QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size, hints);
+            int w = m.getWidth();
+            int h = m.getHeight();
+            int[] pixels = new int[w * h];
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    pixels[y * w + x] = m.get(x, y) ? Color.BLACK : Color.WHITE;
+                }
+            }
+            return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.RGB_565);
+        } catch (WriterException | IllegalArgumentException e) {
+            LimeLog.warning("QR generation failed: " + e.getMessage());
+            return null;
         }
     }
 
@@ -470,13 +573,64 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                     String name = input.getText().toString().trim();
                     if (!name.isEmpty()) {
                         receiverPrefs.setName(name);
-                        nameView.setText(name);
+                        updateName(name);
                         if (controlServer != null) {
                             advertiser.start(name, receiverPrefs.getReceiverId(), controlServer.getPort());
                         }
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showSettingsDialog() {
+        ReceiverPrefs.Quality q = receiverPrefs.getQuality();
+        String qualityLabel = getString(q == ReceiverPrefs.Quality.SMOOTH ? R.string.quality_smooth
+                : q == ReceiverPrefs.Quality.SLOW_NETWORK ? R.string.quality_slow_network
+                : R.string.quality_sharp);
+        String[] items = {
+                getString(R.string.settings_quality, qualityLabel),
+                getString(R.string.settings_audio, getString(receiverPrefs.isAudioOnTv() ? R.string.audio_tv : R.string.audio_pc)),
+                getString(R.string.settings_takeover, getString(receiverPrefs.isTakeoverAllowed() ? R.string.takeover_yes : R.string.takeover_no)),
+                getString(R.string.settings_image_advanced),
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.settings_title)
+                .setItems(items, (dialog, which) -> {
+                    switch (which) {
+                        case 0:
+                            showQualityDialog();
+                            break;
+                        case 1:
+                            receiverPrefs.setAudioOnTv(!receiverPrefs.isAudioOnTv());
+                            showSettingsDialog();
+                            break;
+                        case 2:
+                            receiverPrefs.setTakeoverAllowed(!receiverPrefs.isTakeoverAllowed());
+                            showSettingsDialog();
+                            break;
+                        case 3:
+                            startActivity(new Intent(ReceiverActivity.this, StreamSettings.class));
+                            break;
+                    }
+                })
+                .show();
+    }
+
+    private void showQualityDialog() {
+        final ReceiverPrefs.Quality[] values = ReceiverPrefs.Quality.values();
+        String[] labels = {
+                getString(R.string.quality_sharp),
+                getString(R.string.quality_smooth),
+                getString(R.string.quality_slow_network),
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.settings_quality, "").replace(":", "").trim())
+                .setSingleChoiceItems(labels, receiverPrefs.getQuality().ordinal(), (dialog, which) -> {
+                    receiverPrefs.setQuality(values[which]);
+                    dialog.dismiss();
+                    showSettingsDialog();
+                })
                 .show();
     }
 }

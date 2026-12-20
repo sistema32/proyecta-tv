@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="receiver_status_idle">Ready. Choose this TV in Proyecta on your computer to show your screen.</string>
+    <string name="receiver_title">Show your screen on this TV</string>
+    <string name="receiver_step1">Connect your computer to the same Wi-Fi network as this TV.</string>
+    <string name="receiver_step2">Open Proyecta on your computer (Sunshine must be installed).</string>
+    <string name="receiver_step3">Choose “%1$s” in the list and press Cast.</string>
+    <string name="receiver_qr_hint">Scan with your phone to see how to connect</string>
+    <string name="receiver_status_idle">Waiting for a computer…</string>
     <string name="receiver_status_connecting">Connecting to %1$s…</string>
-    <string name="receiver_status_pairing">First time with %1$s. Enter this PIN on the computer:</string>
-    <string name="receiver_address">Address: %1$s</string>
+    <string name="receiver_status_pairing">First time with %1$s. Type this PIN on the computer:</string>
+    <string name="receiver_status_busy">This TV is already showing another computer. Stop it first, or press Back on the remote.</string>
+    <string name="receiver_address">%1$s</string>
     <string name="receiver_no_network">No network connection</string>
     <string name="receiver_error_unreachable">Could not reach the streaming service on %1$s. Check that Sunshine is running on that computer.</string>
     <string name="receiver_error_no_desktop">The computer does not offer a desktop to show.</string>
@@ -12,6 +18,27 @@
     <string name="receiver_error_generic">Could not start: %1$s</string>
     <string name="receiver_rename">Rename</string>
     <string name="receiver_rename_title">Name of this TV</string>
-    <string name="receiver_settings">Image settings</string>
+    <string name="receiver_settings">Settings</string>
     <string name="receiver_advanced">Advanced mode</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_quality">Picture quality: %1$s</string>
+    <string name="settings_audio">Sound: %1$s</string>
+    <string name="settings_takeover">Another computer can take over: %1$s</string>
+    <string name="settings_image_advanced">Advanced picture settings</string>
+    <string name="quality_sharp">Sharp text (presentations, documents)</string>
+    <string name="quality_smooth">Smooth video</string>
+    <string name="quality_slow_network">Slow network</string>
+    <string name="audio_tv">On the TV</string>
+    <string name="audio_pc">On the computer</string>
+    <string name="takeover_no">No</string>
+    <string name="takeover_yes">Yes</string>
+
+    <string name="web_title">Connect to %1$s</string>
+    <string name="web_intro">This TV can show the screen of a computer on the same network.</string>
+    <string name="web_step1">Install Sunshine on the computer and create its user.</string>
+    <string name="web_step2">Install Proyecta on the computer.</string>
+    <string name="web_step3">Choose “%1$s” and press Cast. The first time, type the PIN shown on the TV.</string>
+    <string name="web_address">TV address: %1$s</string>
+    <string name="web_state">Status: %1$s</string>
 </resources>

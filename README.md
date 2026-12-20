@@ -31,7 +31,8 @@ El detalle del protocolo está en [PROTOCOL.md](PROTOCOL.md).
 
 ## Diferencias con Moonlight
 
-- La pantalla de inicio es una pantalla de "lista para recibir" con el nombre y la dirección de la TV. La interfaz original de Moonlight queda disponible como **Modo avanzado**.
+- La pantalla de inicio es una pantalla de "lista para recibir": código QR, nombre de la TV, pasos para conectarse y estado de la red. Al escanear el QR, el celular abre una página servida por la propia TV con las instrucciones. La interfaz original de Moonlight queda disponible como **Modo avanzado**.
+- **Ajustes** simples: calidad de imagen (Texto nítido, Video fluido o Red lenta), dónde suena el audio (TV o computador) y si otro computador puede reemplazar la transmisión en curso (desactivado por defecto).
 - La conexión se inicia desde el computador, no desde la TV.
 - En el primer inicio se aplican ajustes para texto nítido: resolución nativa de la TV, bitrate de 20 Mbps (40 Mbps en 4K), ritmo de cuadros equilibrado, audio en la TV, sin controles en pantalla y sin avisos sobre la conexión.
 - La TV no se apaga mientras la app está abierta.
@@ -83,7 +84,8 @@ GitHub Actions compila el APK de depuración en cada push.
 ## Próximos pasos
 
 - App de bandeja para Windows (lista de TVs, Transmitir / Detener, PIN y configuración de Sunshine).
-- Confirmación en la TV antes de que otro computador reemplace la transmisión actual.
+- Funciones del emisor: transmitir una sola ventana, extender la pantalla y transmitir a varias TV a la vez.
+- Voltear la imagen en la TV y mostrar fotos o archivos enviados desde el celular.
 - Inicio automático al encender la TV (modo kiosco).
 - Modo "extender" (la TV como segundo monitor) usando una pantalla virtual en el computador.
 

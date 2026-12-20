@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="receiver_status_idle">Lista. Elige esta TV en Proyecta desde tu computador para mostrar tu pantalla.</string>
+    <string name="receiver_title">Muestra tu pantalla en esta TV</string>
+    <string name="receiver_step1">Conecta tu computador a la misma red Wi-Fi que esta TV.</string>
+    <string name="receiver_step2">Abre Proyecta en el computador (necesita Sunshine instalado).</string>
+    <string name="receiver_step3">Elige «%1$s» en la lista y presiona Transmitir.</string>
+    <string name="receiver_qr_hint">Escanea con el celular para ver cómo conectarte</string>
+    <string name="receiver_status_idle">Esperando un computador…</string>
     <string name="receiver_status_connecting">Conectando con %1$s…</string>
-    <string name="receiver_status_pairing">Primera vez con %1$s. Ingresa este PIN en el computador:</string>
-    <string name="receiver_address">Dirección: %1$s</string>
+    <string name="receiver_status_pairing">Primera vez con %1$s. Escribe este PIN en el computador:</string>
+    <string name="receiver_status_busy">Esta TV ya está mostrando otro computador. Detenlo primero o presiona Atrás en el control remoto.</string>
+    <string name="receiver_address">%1$s</string>
     <string name="receiver_no_network">Sin conexión de red</string>
     <string name="receiver_error_unreachable">No se pudo contactar al servicio de transmisión en %1$s. Revisa que Sunshine esté abierto en ese computador.</string>
     <string name="receiver_error_no_desktop">El computador no ofrece un escritorio para mostrar.</string>
@@ -12,6 +18,27 @@
     <string name="receiver_error_generic">No se pudo iniciar: %1$s</string>
     <string name="receiver_rename">Cambiar nombre</string>
     <string name="receiver_rename_title">Nombre de esta TV</string>
-    <string name="receiver_settings">Ajustes de imagen</string>
+    <string name="receiver_settings">Ajustes</string>
     <string name="receiver_advanced">Modo avanzado</string>
+
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_quality">Calidad de imagen: %1$s</string>
+    <string name="settings_audio">Sonido: %1$s</string>
+    <string name="settings_takeover">Otro computador puede reemplazar la transmisión: %1$s</string>
+    <string name="settings_image_advanced">Ajustes avanzados de imagen</string>
+    <string name="quality_sharp">Texto nítido (presentaciones, documentos)</string>
+    <string name="quality_smooth">Video fluido</string>
+    <string name="quality_slow_network">Red lenta</string>
+    <string name="audio_tv">En la TV</string>
+    <string name="audio_pc">En el computador</string>
+    <string name="takeover_no">No</string>
+    <string name="takeover_yes">Sí</string>
+
+    <string name="web_title">Conectarse a %1$s</string>
+    <string name="web_intro">Esta TV puede mostrar la pantalla de un computador que esté en la misma red.</string>
+    <string name="web_step1">Instala Sunshine en el computador y crea su usuario.</string>
+    <string name="web_step2">Instala Proyecta en el computador.</string>
+    <string name="web_step3">Elige «%1$s» y presiona Transmitir. La primera vez, escribe el PIN que aparece en la TV.</string>
+    <string name="web_address">Dirección de la TV: %1$s</string>
+    <string name="web_state">Estado: %1$s</string>
 </resources>

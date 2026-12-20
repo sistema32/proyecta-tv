@@ -49,28 +49,84 @@ public class ReceiverPrefs {
         return id;
     }
 
+    public enum Quality { SHARP, SMOOTH, SLOW_NETWORK }
+
+    private static final String KEY_QUALITY = "quality";
+    private static final String KEY_ALLOW_TAKEOVER = "allow_takeover";
+
+    public Quality getQuality() {
+        try {
+            return Quality.valueOf(prefs.getString(KEY_QUALITY, Quality.SHARP.name()));
+        } catch (IllegalArgumentException e) {
+            return Quality.SHARP;
+        }
+    }
+
     /**
-     * Applies productivity-oriented stream settings once, on first launch.
-     * Users can still change them afterwards in the advanced settings.
-     *
-     * Text and still images matter more than input latency here, so we stream
-     * at the TV's native resolution (no scaling blur on text), use a generous
-     * bitrate, and prefer smooth frame pacing over minimum latency.
+     * Writes a quality preset into Moonlight's stream settings. The user can
+     * still fine-tune them afterwards in the advanced picture settings.
+     */
+    public void setQuality(Quality quality) {
+        SharedPreferences stream = PreferenceManager.getDefaultSharedPreferences(context);
+        SharedPreferences.Editor e = stream.edit();
+        switch (quality) {
+            case SMOOTH:
+                e.putString("list_resolution", "1920x1080")
+                        .putString("list_fps", "60")
+                        .putInt("seekbar_bitrate_kbps", 30000)
+                        .putString("frame_pacing", "smoothness");
+                break;
+            case SLOW_NETWORK:
+                e.putString("list_resolution", "1280x720")
+                        .putString("list_fps", "30")
+                        .putInt("seekbar_bitrate_kbps", 6000)
+                        .putString("frame_pacing", "balanced");
+                break;
+            case SHARP:
+            default:
+                // Native resolution avoids scaling blur on text
+                String resolution = nativeResolution();
+                e.putString("list_resolution", resolution)
+                        .putString("list_fps", "60")
+                        .putInt("seekbar_bitrate_kbps", resolution.equals("3840x2160") ? 40000 : 20000)
+                        .putString("frame_pacing", "balanced");
+                break;
+        }
+        e.apply();
+        prefs.edit().putString(KEY_QUALITY, quality.name()).apply();
+    }
+
+    /** True when sound plays on the TV, false when it stays on the computer. */
+    public boolean isAudioOnTv() {
+        return !PreferenceManager.getDefaultSharedPreferences(context)
+                .getBoolean("checkbox_host_audio", false);
+    }
+
+    public void setAudioOnTv(boolean onTv) {
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putBoolean("checkbox_host_audio", !onTv).apply();
+    }
+
+    /** Whether a new computer may replace the one currently being shown. Off by default. */
+    public boolean isTakeoverAllowed() {
+        return prefs.getBoolean(KEY_ALLOW_TAKEOVER, false);
+    }
+
+    public void setTakeoverAllowed(boolean allowed) {
+        prefs.edit().putBoolean(KEY_ALLOW_TAKEOVER, allowed).apply();
+    }
+
+    /**
+     * Switches the stream settings from gaming to productivity defaults once,
+     * on first launch.
      */
     public void applyProductivityDefaultsOnce() {
         if (prefs.getBoolean(KEY_DEFAULTS_APPLIED, false)) {
             return;
         }
 
-        SharedPreferences stream = PreferenceManager.getDefaultSharedPreferences(context);
-        String resolution = nativeResolution();
-        int bitrateKbps = resolution.equals("3840x2160") ? 40000 : 20000;
-
-        stream.edit()
-                .putString("list_resolution", resolution)
-                .putString("list_fps", "60")
-                .putInt("seekbar_bitrate_kbps", bitrateKbps)
-                .putString("frame_pacing", "balanced")
+        setQuality(Quality.SHARP);
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
                 // Game-specific options that make no sense for a desktop
                 .putBoolean("checkbox_enable_sops", false)
                 .putBoolean("checkbox_show_onscreen_controls", false)
