@@ -40,6 +40,20 @@ li.done::before{background:#2FB872}
 .stop button{width:100%;padding:14px;border:0;border-radius:14px;background:#E5484D;color:#fff;font-size:16px;font-weight:700;font-family:inherit}
 .stop button:disabled{opacity:.6}
 .stop p{margin:8px 0 0;font-size:13.5px;color:#D6E4F0;text-align:center}
+.send{margin-top:18px;border-radius:18px;background:#161B22;padding:18px}
+.send h3{margin:0 0 6px;font-size:16px;color:#fff}
+.send p{margin:0 0 12px;font-size:14px;color:#AEB7C0}
+.send input[type=text]{width:100%;padding:11px 12px;border-radius:12px;border:1px solid #2E3742;background:#0E1116;color:#fff;font-size:15px;font-family:inherit;margin-bottom:10px}
+.send label.pick{display:block;padding:14px;border-radius:14px;background:#2E7DF6;color:#fff;font-weight:700;font-size:16px;text-align:center}
+.send label.pick.off{opacity:.5;pointer-events:none}
+.send input[type=file]{display:none}
+.bar{height:8px;border-radius:4px;background:#2A323C;margin-top:12px;overflow:hidden;display:none}
+.bar i{display:block;height:100%;width:0;background:#2FB872}
+#sendStatus{margin:10px 0 0;font-size:14px;color:#D2D8DE;min-height:1em}
+.ctl{display:none;gap:8px;margin-top:12px}
+.ctl button{flex:1;padding:14px 6px;border:0;border-radius:12px;background:#2A3440;color:#fff;font-size:15px;font-weight:700;font-family:inherit}
+.ctl button.main{background:#2E7DF6}
+.ctl button.end{background:#E5484D}
 footer{margin-top:16px;text-align:center;font-size:12.5px;color:#7A848E}
 </style>
 </head>
@@ -68,6 +82,20 @@ footer{margin-top:16px;text-align:center;font-size:12.5px;color:#7A848E}
   <div class="stop" id="stopBox">
     <button type="button" id="stopButton"></button>
     <p id="stopHint"></p>
+  </div>
+</section>
+
+<section class="send" id="send">
+  <h3 id="sendTitle"></h3>
+  <p id="sendHint"></p>
+  <input type="text" id="sendName" maxlength="40" autocomplete="name">
+  <label class="pick" id="pickLabel"><span id="pickText"></span><input type="file" id="files" multiple accept="image/*,application/pdf,video/mp4,video/webm"></label>
+  <div class="bar" id="bar"><i id="barFill"></i></div>
+  <p id="sendStatus" role="status" aria-live="polite"></p>
+  <div class="ctl" id="ctl">
+    <button type="button" id="prevBtn">&#8592;</button>
+    <button type="button" class="main" id="nextBtn">&#8594;</button>
+    <button type="button" class="end" id="endBtn"></button>
   </div>
 </section>
 
@@ -135,6 +163,10 @@ footer{margin-top:16px;text-align:center;font-size:12.5px;color:#7A848E}
     var canStop = key && (state === 'streaming' || state === 'show');
     if (canStop && $('stopBox').style.display !== 'block') $('stopHint').textContent = t.web_stop_hint;
     $('stopBox').style.display = canStop ? 'block' : 'none';
+    // Sending is possible when the TV is free, or to add to what this phone shows
+    $('send').style.display = (state === 'idle' || state === 'error' || state === 'show' || session) ? 'block' : 'none';
+    // The slideshow ended on the TV (a few seconds after starting, so it had time to open)
+    if (session && (state === 'idle' || state === 'streaming') && !sending && Date.now() - startedAt > 5000) ended(t.web_send_ended);
     $('stateText').textContent = texts[0];
     $('detail').textContent = texts[1];
 
@@ -191,6 +223,148 @@ footer{margin-top:16px;text-align:center;font-size:12.5px;color:#7A848E}
     if (!document.hidden) timer = setTimeout(poll, 1500);
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+
+
+  // ---- Photos and PDF from this phone (the same requests as the Windows app) ----
+  var MAX_SIDE = 2560, session = null, sending = false, startedAt = 0;
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+  $('sendTitle').textContent = t.web_send_title;
+  $('sendHint').textContent = t.web_send_hint;
+  $('pickText').textContent = t.web_send_pick;
+  $('sendName').placeholder = t.web_send_name;
+  $('sendName').value = store.get('proyecta_name');
+  $('endBtn').textContent = t.web_send_end;
+  $('prevBtn').setAttribute('aria-label', t.web_send_prev);
+  $('nextBtn').setAttribute('aria-label', t.web_send_next);
+
+  function say(text) { $('sendStatus').textContent = text; }
+  function progress(f) {
+    $('bar').style.display = f === null ? 'none' : 'block';
+    $('barFill').style.width = Math.round((f || 0) * 100) + '%';
+  }
+  function request(method, url, body, timeoutMs, onProgress) {
+    return new Promise(function (resolve) {
+      var x = new XMLHttpRequest();
+      x.open(method, url);
+      x.timeout = timeoutMs;
+      if (onProgress && x.upload) x.upload.onprogress = function (e) { if (e.lengthComputable) onProgress(e.loaded); };
+      x.onload = function () {
+        var o = {};
+        try { o = JSON.parse(x.responseText); } catch (e) {}
+        resolve({status: x.status, body: o});
+      };
+      x.onerror = x.ontimeout = function () { resolve({status: 0, body: {}}); };
+      if (typeof body === 'string') x.setRequestHeader('Content-Type', 'application/json');
+      x.send(body);
+    });
+  }
+  // Big photos are made smaller and upright (browsers apply the photo's orientation) so they
+  // arrive fast over the school Wi-Fi; PDF and videos go as they are.
+  function prepare(file, i) {
+    var type = file.type || '';
+    var lower = (file.name || '').toLowerCase();
+    if (type === 'application/pdf' || /\.pdf$/.test(lower)) return Promise.resolve({name: safeName(file.name, i, 'pdf'), blob: file});
+    if (/^video\//.test(type)) return Promise.resolve({name: safeName(file.name, i, /webm/.test(type) ? 'webm' : 'mp4'), blob: file});
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight;
+        var scale = Math.min(1, MAX_SIDE / Math.max(w, h));
+        var c = document.createElement('canvas');
+        c.width = Math.round(w * scale);
+        c.height = Math.round(h * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) {
+          resolve(b ? {name: 'foto-' + (i + 1) + '.jpg', blob: b} : null);
+        }, 'image/jpeg', 0.88);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); resolve(null); };
+      img.src = url;
+    });
+  }
+  function safeName(name, i, ext) {
+    var base = String(name || '').replace(/^.*[\\/]/, '').replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9 _.-]/g, '').slice(0, 60);
+    return (base || ('archivo-' + (i + 1))) + '.' + ext;
+  }
+  function explain(r) {
+    if (r.status === 0) return t.web_send_no_answer;
+    if (r.status === 403) return t.web_send_rejected;
+    return r.body.message || fmt(t.web_send_failed, String(r.status));
+  }
+  function busy(on) {
+    sending = on;
+    $('pickLabel').className = on ? 'pick off' : 'pick';
+  }
+  $('files').onchange = function () {
+    var picked = Array.prototype.slice.call(this.files || [], 0, 50);
+    this.value = '';
+    if (!picked.length || sending) return;
+    var name = $('sendName').value.trim() || t.web_send_default_name;
+    store.set('proyecta_name', $('sendName').value.trim());
+    busy(true);
+    progress(0);
+    say(t.web_send_preparing);
+    var items = [];
+    picked.reduce(function (p, f, i) {
+      return p.then(function () { return prepare(f, i).then(function (it) { if (it) items.push(it); }); });
+    }, Promise.resolve()).then(function () {
+      if (!items.length) throw {message: t.web_send_none};
+      var token = store.get('proyecta_token');
+      say(token ? t.web_send_connecting : t.web_send_waiting);
+      return request('POST', '/api/v1/show', JSON.stringify({
+        sender: name, token: token, interval: 0,
+        files: items.map(function (it) { return {name: it.name, size: it.blob.size}; })
+      }), 75000);
+    }).then(function (r) {
+      if (r.status !== 200) throw {message: explain(r)};
+      if (r.body.token) store.set('proyecta_token', r.body.token);
+      var id = r.body.session, have = r.body.have || [];
+      var total = items.reduce(function (a, it) { return a + it.blob.size; }, 0) || 1, done = 0;
+      return items.reduce(function (p, it, i) {
+        return p.then(function () {
+          if (have.indexOf(i) >= 0) { done += it.blob.size; return; }
+          say(t.web_send_uploading.replace('%1$s', String(i + 1)).replace('%2$s', String(items.length)));
+          var before = done;
+          return request('PUT', '/api/v1/show/file?s=' + encodeURIComponent(id) + '&i=' + i, it.blob, 120000,
+            function (sent) { progress((before + sent) / total); }).then(function (u) {
+            if (u.status !== 200) throw {message: explain(u)};
+            done += it.blob.size;
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        return request('POST', '/api/v1/show/control', JSON.stringify({session: id, action: 'start'}), 10000);
+      }).then(function (st) {
+        if (st.status !== 200) throw {message: explain(st)};
+        session = id;
+        startedAt = Date.now();
+        progress(null);
+        say(t.web_send_showing);
+        $('ctl').style.display = 'flex';
+      });
+    }).catch(function (e) {
+      progress(null);
+      say(e && e.message ? e.message : t.web_send_no_answer);
+    }).then(function () { busy(false); });
+  };
+  function control(action) {
+    if (!session) return;
+    request('POST', '/api/v1/show/control', JSON.stringify({session: session, action: action}), 8000).then(function (r) {
+      if (r.status === 409 || r.status === 404 || action === 'stop') ended(action === 'stop' ? t.web_send_ended_here : t.web_send_ended);
+    });
+  }
+  function ended(text) {
+    session = null;
+    $('ctl').style.display = 'none';
+    say(text);
+  }
+  $('prevBtn').onclick = function () { control('prev'); };
+  $('nextBtn').onclick = function () { control('next'); };
+  $('endBtn').onclick = function () { control('stop'); };
 
   render(S.status || {name: S.name, state: 'idle'});
   poll();

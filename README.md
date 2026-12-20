@@ -33,6 +33,10 @@ El receptor se basa en [Moonlight para Android](https://github.com/moonlight-str
 
 El detalle del protocolo está en [PROTOCOL.md](PROTOCOL.md).
 
+### Sin instalar nada (cualquier celular)
+
+Al escanear el QR de la TV se abre una página que muestra el PIN y el estado de la TV. Desde ahí también se pueden **mostrar fotos o PDF** del celular (en iPhone también) y **detener** lo que muestra la TV.
+
 ### En un celular o tablet Android
 
 La misma APK sirve en celulares y tablets, pero ahí se usa para **mostrar algo en una TV**, no para recibir:

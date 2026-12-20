@@ -305,4 +305,23 @@
     <string name="web_stop_old_code">Este código QR ya no es válido. Escanea otra vez el de la TV.</string>
     <string name="web_state_show">Mostrando archivos</string>
     <string name="web_detail_show">La TV está mostrando fotos o documentos.</string>
+    <string name="web_send_title">Mostrar fotos o PDF desde este celular</string>
+    <string name="web_send_hint">Llegan a la TV como presentación. La primera vez, alguien acepta en la TV con el control remoto.</string>
+    <string name="web_send_pick">Elegir fotos o PDF</string>
+    <string name="web_send_name">Tu nombre (se ve en la TV)</string>
+    <string name="web_send_end">Terminar</string>
+    <string name="web_send_prev">Anterior</string>
+    <string name="web_send_next">Siguiente</string>
+    <string name="web_send_no_answer">La TV no respondió. Revisa que este celular esté en el mismo Wi-Fi que la TV.</string>
+    <string name="web_send_rejected">No se aceptó en la TV.</string>
+    <string name="web_send_failed">La TV respondió con error %1$s.</string>
+    <string name="web_send_default_name">Un celular</string>
+    <string name="web_send_preparing">Preparando…</string>
+    <string name="web_send_none">Ninguno de esos archivos se puede mostrar: fotos, PDF o videos MP4 o WebM.</string>
+    <string name="web_send_connecting">Conectando…</string>
+    <string name="web_send_waiting">Acepta en la TV con el control remoto…</string>
+    <string name="web_send_uploading">Enviando %1$s de %2$s…</string>
+    <string name="web_send_showing">Ya se ve en la TV. Avanza con los botones o con el control de la TV.</string>
+    <string name="web_send_ended">La presentación terminó en la TV.</string>
+    <string name="web_send_ended_here">Presentación terminada.</string>
 </resources>

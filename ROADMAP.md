@@ -43,6 +43,7 @@ Estado actual (v0.4.0): **las fases 0 a 4 están implementadas**, además de emp
 | 5.2 No volver a subir lo mismo | Hecho: la TV guarda 3 días (400 MB) los archivos por su SHA-256 y responde `have`; el PC y el celular solo envían los que faltan |
 | 5.3 Agregar archivos y saltar | Hecho: `append` agrega al final de la presentación; en el PC, miniaturas para ir a una diapositiva, «Agregar…» y arrastrar; en el celular, «+ Agregar» |
 | 5.4 Detener desde la página del QR | Hecho: botón «Detener» con la clave del QR (`POST /api/v1/web/stop`); termina la transmisión o la presentación |
+| 6.1 Fotos y PDF desde la página del QR | Hecho: «Mostrar fotos o PDF desde este celular» en la página, con aprobación en la TV la primera vez; las fotos se achican a 2560 px; Anterior/Siguiente/Terminar |
 | 6.3 Temporizador y avisos | Hecho: `POST /api/v1/overlay`, encima del inicio, la pantalla del PC y la presentación; desde el PC (botón y Ctrl+Alt+T) y el celular |
 | 6.4 Diapositivas con el control | Hecho: flechas y Re Pág/Av Pág del control llegan al PC con `GET /api/v1/keys` (espera) y SendInput; también desde el celular |
 | 9.8 Pruebas | Parcial: pruebas unitarias y envío celular→TV contra el servidor real de la TV; en el emulador, el punto de entrada y la pantalla del celular. Falta un emulador de celular que envíe al de TV |

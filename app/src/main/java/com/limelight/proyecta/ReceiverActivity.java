@@ -804,6 +804,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             "web_detail_offline", "web_pin_title", "web_pin_hint", "web_pin_rescan",
             "web_steps_title", "web_step1", "web_step2", "web_step3", "web_step4", "web_address", "web_code",
             "web_stop", "web_stop_hint", "web_stop_done", "web_stop_old_code", "web_state_show", "web_detail_show",
+            "web_send_title", "web_send_hint", "web_send_pick", "web_send_name", "web_send_end", "web_send_prev", "web_send_next", "web_send_no_answer", "web_send_rejected", "web_send_failed", "web_send_default_name", "web_send_preparing", "web_send_none", "web_send_connecting", "web_send_waiting", "web_send_uploading", "web_send_showing", "web_send_ended", "web_send_ended_here",
     };
     private static final int[] WEB_STRING_IDS = {
             R.string.web_page_title, R.string.web_live, R.string.web_state_idle, R.string.web_state_connecting,
@@ -814,6 +815,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             R.string.web_code,
             R.string.web_stop, R.string.web_stop_hint, R.string.web_stop_done, R.string.web_stop_old_code,
             R.string.web_state_show, R.string.web_detail_show,
+            R.string.web_send_title, R.string.web_send_hint, R.string.web_send_pick, R.string.web_send_name, R.string.web_send_end, R.string.web_send_prev, R.string.web_send_next, R.string.web_send_no_answer, R.string.web_send_rejected, R.string.web_send_failed, R.string.web_send_default_name, R.string.web_send_preparing, R.string.web_send_none, R.string.web_send_connecting, R.string.web_send_waiting, R.string.web_send_uploading, R.string.web_send_showing, R.string.web_send_ended, R.string.web_send_ended_here,
     };
 
     /** The phone page opened from the QR code: a self-contained page that polls /api/v1/status. */

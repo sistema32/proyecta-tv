@@ -305,4 +305,23 @@
     <string name="web_stop_old_code">This QR code is no longer valid. Scan the one on the TV again.</string>
     <string name="web_state_show">Showing files</string>
     <string name="web_detail_show">The TV is showing photos or documents.</string>
+    <string name="web_send_title">Show photos or PDF from this phone</string>
+    <string name="web_send_hint">They go to the TV as a presentation. The first time, someone accepts on the TV with the remote.</string>
+    <string name="web_send_pick">Choose photos or PDF</string>
+    <string name="web_send_name">Your name (seen on the TV)</string>
+    <string name="web_send_end">End</string>
+    <string name="web_send_prev">Previous</string>
+    <string name="web_send_next">Next</string>
+    <string name="web_send_no_answer">The TV did not answer. Check that this phone is on the same Wi-Fi as the TV.</string>
+    <string name="web_send_rejected">It was not accepted on the TV.</string>
+    <string name="web_send_failed">The TV answered with error %1$s.</string>
+    <string name="web_send_default_name">A phone</string>
+    <string name="web_send_preparing">Preparing…</string>
+    <string name="web_send_none">None of those files can be shown: photos, PDF, MP4 or WebM videos.</string>
+    <string name="web_send_connecting">Connecting…</string>
+    <string name="web_send_waiting">Accept on the TV with the remote…</string>
+    <string name="web_send_uploading">Sending %1$s of %2$s…</string>
+    <string name="web_send_showing">On the TV now. Move with the buttons or the TV remote.</string>
+    <string name="web_send_ended">The presentation ended on the TV.</string>
+    <string name="web_send_ended_here">Presentation ended.</string>
 </resources>

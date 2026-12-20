@@ -380,7 +380,7 @@ public class ControlServer {
                           // Self-contained page: nothing is loaded from elsewhere and the
                           // key in the URL is never sent to another site
                           "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; " +
-                          "style-src 'unsafe-inline'; img-src data:; connect-src 'self'; " +
+                          "style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; " +
                           "base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n" +
                           "Referrer-Policy: no-referrer\r\n" +
                           "X-Content-Type-Options: nosniff\r\n"

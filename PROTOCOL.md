@@ -13,6 +13,8 @@ El receptor (la TV) expone un servidor HTTP/1.1 simple en el **puerto TCP 47900*
 
 El QR de la TV apunta a `http://<ip>:47900/?k=<clave>`. Es una página HTML sin recursos externos (con `Content-Security-Policy` estricta) que consulta `GET /api/v1/status` cada 1,5 s.
 
+La página también permite **mostrar fotos o PDF desde el celular** sin instalar nada: usa las mismas peticiones de «Mostrar archivos» (`/api/v1/show`), achica las fotos a 2560 px en el navegador y guarda el token y el nombre en el almacenamiento local del navegador.
+
 ## `GET /api/v1/status?k=<clave>`
 
 ```json
