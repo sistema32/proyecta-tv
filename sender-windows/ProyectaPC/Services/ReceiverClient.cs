@@ -132,13 +132,23 @@ public sealed class ReceiverClient
     /// answer brings a token so that this computer is not asked again.
     /// </summary>
     public async Task<(HttpStatusCode Status, JsonObject Body)> StartShowAsync(string senderName,
-        IEnumerable<(string Name, long Size)> files, int intervalSeconds, string? token, CancellationToken ct = default)
+        IEnumerable<(string Name, long Size)> files, int intervalSeconds, string? token, CancellationToken ct = default,
+        IReadOnlyList<string?>? sha256s = null)
     {
+        var list = files.Select((f, i) =>
+        {
+            var o = new JsonObject { ["name"] = f.Name, ["size"] = f.Size };
+            if (sha256s != null && i < sha256s.Count && !string.IsNullOrEmpty(sha256s[i]))
+            {
+                o["sha256"] = sha256s[i];
+            }
+            return (JsonNode)o;
+        }).ToArray();
         var request = new JsonObject
         {
             ["sender"] = senderName,
             ["interval"] = intervalSeconds,
-            ["files"] = new JsonArray(files.Select(f => (JsonNode)new JsonObject { ["name"] = f.Name, ["size"] = f.Size }).ToArray()),
+            ["files"] = new JsonArray(list),
         };
         if (!string.IsNullOrEmpty(token))
         {
@@ -156,6 +166,35 @@ public sealed class ReceiverClient
             body = new JsonObject { ["message"] = "Respuesta no válida de la TV" };
         }
         return (resp.StatusCode, body);
+    }
+
+    /// <summary>The indexes the TV already has from a recent show (the "have" list of the answer).</summary>
+    public static HashSet<int> AlreadyOnTv(JsonObject showAnswer)
+    {
+        var have = new HashSet<int>();
+        if (showAnswer["have"] is JsonArray a)
+        {
+            foreach (var n in a)
+            {
+                try
+                {
+                    have.Add(n!.GetValue<int>());
+                }
+                catch (Exception e) when (e is InvalidOperationException or FormatException or NullReferenceException)
+                {
+                    // Not a number: ignore it
+                }
+            }
+        }
+        return have;
+    }
+
+    /// <summary>SHA-256 of a file, lowercase hex: the TV keeps recent files by it.</summary>
+    public static async Task<string> Sha256Async(string path, CancellationToken ct = default)
+    {
+        await using var f = File.OpenRead(path);
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        return Convert.ToHexString(await sha.ComputeHashAsync(f, ct)).ToLowerInvariant();
     }
 
     /// <summary>Sends one file; <paramref name="progress"/> receives the bytes sent so far.</summary>

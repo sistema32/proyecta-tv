@@ -115,6 +115,8 @@ El computador envía los archivos a la TV y esta los muestra como presentación,
    - Sin `token` válido, la TV pregunta en pantalla (hasta un minuto). Si se acepta, la respuesta trae un `token` para no volver a preguntar a ese computador. Olvidar el computador en *Equipos conectados* borra su token.
    - `200 {"state": "ready", "session": "…", "token": "…"}`; `403` si se rechaza; `409` si la TV está transmitiendo, otro computador está mostrando archivos, o la TV no está en su pantalla de inicio para preguntar.
 
+   Cada archivo puede traer `"sha256"` (64 caracteres hexadecimales). La TV guarda por 3 días (hasta 400 MB) los archivos que recibió con su huella, y la respuesta trae `"have": [0, 2]`: los archivos que ya tiene, que no hay que volver a enviar. Al recibir un archivo con huella, la TV la comprueba y lo rechaza (`400`) si no coincide.
+
 2. `PUT /api/v1/show/file?s=<session>&i=<n>` con el archivo como cuerpo. `Content-Length` debe ser el tamaño anunciado. Solo lo acepta el computador que abrió la sesión, durante 15 minutos.
 
 3. `POST /api/v1/show/control` con `{"session": "…", "action": "start"}` cuando llegaron todos. Después `{"action": "next" | "prev" | "pause" | "stop"}` (solo el computador que la inició; `409` si ya terminó).

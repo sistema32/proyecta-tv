@@ -86,8 +86,21 @@ public sealed class ShowFilesWindow : DarkDialog
             _status.Text = known?.FileToken == null
                 ? $"Esperando que alguien acepte en {_tv.Name} con el control remoto…"
                 : "Preparando…";
+            // The TV keeps recent files by their fingerprint: showing the same ones again starts at once
+            var hashes = new List<string?>();
+            foreach (var f in _files)
+            {
+                try
+                {
+                    hashes.Add(await ReceiverClient.Sha256Async(f.Path, _cts.Token));
+                }
+                catch (IOException)
+                {
+                    hashes.Add(null);
+                }
+            }
             var (status, body) = await _client.StartShowAsync(Environment.MachineName,
-                _files.Select(f => (Path.GetFileName(f.Path), f.Size)), interval, known?.FileToken, _cts.Token);
+                _files.Select(f => (Path.GetFileName(f.Path), f.Size)), interval, known?.FileToken, _cts.Token, hashes);
             if (status != HttpStatusCode.OK)
             {
                 Fail((string?)body["message"] ?? $"La TV respondió con error {(int)status}.");
@@ -108,9 +121,16 @@ public sealed class ShowFilesWindow : DarkDialog
 
             long total = _files.Sum(f => f.Size), before = 0;
             _progress.Visibility = Visibility.Visible;
+            var have = ReceiverClient.AlreadyOnTv(body);
             for (var i = 0; i < _files.Count; i++)
             {
                 var (path, size) = _files[i];
+                if (have.Contains(i))
+                {
+                    // Already on the TV from a recent show
+                    before += size;
+                    continue;
+                }
                 var index = i;
                 var start = before;
                 var progress = new Progress<long>(sent =>

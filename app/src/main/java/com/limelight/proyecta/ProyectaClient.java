@@ -62,7 +62,7 @@ final class ProyectaClient {
      * Asks to show files. The first time, someone accepts on the TV with the remote, so this
      * can wait up to about a minute.
      */
-    Answer startShow(String sender, String token, String[] names, long[] sizes, int interval) {
+    Answer startShow(String sender, String token, String[] names, long[] sizes, String[] sha256s, int interval) {
         JSONObject o = new JSONObject();
         try {
             o.put("sender", sender);
@@ -75,6 +75,9 @@ final class ProyectaClient {
                 JSONObject f = new JSONObject();
                 f.put("name", names[i]);
                 f.put("size", sizes[i]);
+                if (sha256s != null && sha256s[i] != null && !sha256s[i].isEmpty()) {
+                    f.put("sha256", sha256s[i]);
+                }
                 files.put(f);
             }
             o.put("files", files);
@@ -82,6 +85,22 @@ final class ProyectaClient {
             throw new IllegalStateException(e);
         }
         return request("POST", "/api/v1/show", o, 5000, 75000);
+    }
+
+    /** SHA-256 of everything in, as lowercase hex. */
+    static String sha256(InputStream in) throws IOException {
+        java.security.MessageDigest d;
+        try {
+            d = java.security.MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+        byte[] buf = new byte[64 * 1024];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            d.update(buf, 0, n);
+        }
+        return ShowCache.hex(d.digest());
     }
 
     Answer upload(String session, int index, InputStream in, long size, Progress progress) {

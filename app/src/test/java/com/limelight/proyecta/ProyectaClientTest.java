@@ -226,7 +226,7 @@ public class ProyectaClientTest {
     @Test
     public void sendsPhotosAndControlsThePresentation() {
         ProyectaClient.Answer a = client.startShow("Celular de Ana", "", new String[]{"foto.jpg", "guia.pdf"},
-                new long[]{5, 3}, 0);
+                new long[]{5, 3}, null, 0);
         assertEquals(200, a.status);
         assertEquals("s1", a.body.optString("session"));
         assertEquals("key", a.body.optString("token"));
@@ -245,7 +245,7 @@ public class ProyectaClientTest {
         assertEquals("[start, next, stop]", actions.toString());
 
         // Next time the phone shows its key and the TV does not ask again
-        ProyectaClient.Answer again = client.startShow("Celular de Ana", "key", new String[]{"foto.jpg"}, new long[]{1}, 0);
+        ProyectaClient.Answer again = client.startShow("Celular de Ana", "key", new String[]{"foto.jpg"}, new long[]{1}, null, 0);
         assertEquals(200, again.status);
         assertEquals("key", lastShow.optString("token"));
         assertEquals("", again.body.optString("token"));
@@ -253,9 +253,9 @@ public class ProyectaClientTest {
 
     @Test
     public void reportsRejectionAndErrors() {
-        ProyectaClient.Answer a = client.startShow("Rejected", "", new String[]{"foto.jpg"}, new long[]{1}, 0);
+        ProyectaClient.Answer a = client.startShow("Rejected", "", new String[]{"foto.jpg"}, new long[]{1}, null, 0);
         assertEquals(403, a.status);
-        ProyectaClient.Answer bad = client.startShow("Ana", "", new String[]{"notas.docx"}, new long[]{1}, 0);
+        ProyectaClient.Answer bad = client.startShow("Ana", "", new String[]{"notas.docx"}, new long[]{1}, null, 0);
         assertEquals(400, bad.status);
         assertTrue(bad.message().contains("notas.docx"));
     }

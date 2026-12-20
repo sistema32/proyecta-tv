@@ -5,6 +5,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 
 /**
@@ -80,6 +82,7 @@ final class ShowSession {
         byte[] buf = new byte[64 * 1024];
         long done = 0;
         boolean ok = false;
+        MessageDigest sha = sha256();
         try (OutputStream out = new FileOutputStream(target)) {
             while (done < expected) {
                 int r = in.read(buf, 0, (int) Math.min(buf.length, expected - done));
@@ -87,7 +90,12 @@ final class ShowSession {
                     throw new IOException("Upload ended early");
                 }
                 out.write(buf, 0, r);
+                sha.update(buf, 0, r);
                 done += r;
+            }
+            String announced = request.items.get(index).sha256;
+            if (!announced.isEmpty() && !announced.equals(ShowCache.hex(sha.digest()))) {
+                throw new IllegalArgumentException("The file does not match its sha256");
             }
             ok = true;
         } finally {
@@ -98,6 +106,36 @@ final class ShowSession {
         }
         synchronized (this) {
             received[index] = true;
+        }
+    }
+
+    /** Takes file number index from the cache of recent files instead of receiving it. */
+    void useCached(int index, File cached) throws IOException {
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException("Cannot create " + dir);
+        }
+        ShowCache.link(cached, fileFor(index));
+        synchronized (this) {
+            received[index] = true;
+        }
+    }
+
+    /** Indexes of the files already here (from the cache), for the answer to the computer. */
+    synchronized java.util.List<Integer> receivedIndexes() {
+        java.util.List<Integer> have = new java.util.ArrayList<>();
+        for (int i = 0; i < received.length; i++) {
+            if (received[i]) {
+                have.add(i);
+            }
+        }
+        return have;
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 

@@ -12,7 +12,7 @@ import java.util.Locale;
  * A computer asks to show files on the TV (POST /api/v1/show):
  *
  * {"sender": "AULA-PC", "interval": 0, "token": "…",
- *  "files": [{"name": "clase.pdf", "size": 123456}, {"name": "foto.jpg", "size": 2345}]}
+ *  "files": [{"name": "clase.pdf", "size": 123456, "sha256": "…"}, {"name": "foto.jpg", "size": 2345}]}
  *
  * interval: 0 to move on with the remote control or from the PC, or 3–600 seconds between slides.
  * Only pictures, PDF files and videos are accepted; the kind comes from the file name.
@@ -29,12 +29,19 @@ final class ShowRequest {
         final String extension;
         final Kind kind;
         final long size;
+        /** SHA-256 of the file in lowercase hex, or "" when the sender did not say. */
+        final String sha256;
 
         Item(String name, String extension, Kind kind, long size) {
+            this(name, extension, kind, size, "");
+        }
+
+        Item(String name, String extension, Kind kind, long size, String sha256) {
             this.name = name;
             this.extension = extension;
             this.kind = kind;
             this.size = size;
+            this.sha256 = sha256;
         }
     }
 
@@ -125,7 +132,11 @@ final class ShowRequest {
             if (total > MAX_TOTAL_BYTES) {
                 throw new IllegalArgumentException("At most 500 MB in total");
             }
-            items.add(new Item(name, extensionOf(name), kind, size));
+            String sha = f.optString("sha256", "").toLowerCase(java.util.Locale.ROOT);
+            if (!sha.isEmpty() && !ShowCache.isSha256(sha)) {
+                throw new IllegalArgumentException("sha256 must be 64 hexadecimal characters: " + name);
+            }
+            items.add(new Item(name, extensionOf(name), kind, size, sha));
         }
         return new ShowRequest(sender, interval, token, items);
     }

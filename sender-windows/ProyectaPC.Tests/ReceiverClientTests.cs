@@ -26,3 +26,23 @@ public class ReceiverClientTests
         Assert.Contains("aislamiento de clientes", msg);
     }
 }
+
+public class ShowCacheClientTests
+{
+    [Fact]
+    public void ReadsWhatTheTvAlreadyHas()
+    {
+        var answer = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse("{\"session\":\"s\",\"have\":[0,2,\"x\"]}")!;
+        Assert.Equal(new[] { 0, 2 }, ReceiverClient.AlreadyOnTv(answer).OrderBy(i => i));
+        Assert.Empty(ReceiverClient.AlreadyOnTv(new System.Text.Json.Nodes.JsonObject()));
+    }
+
+    [Fact]
+    public async Task HashesFiles()
+    {
+        var path = Path.GetTempFileName();
+        await File.WriteAllTextAsync(path, "12345");
+        Assert.Equal("5994471abb01112afcc18159f6cc74b4f511b99806da59b3caf5a9c173cacfc5", await ReceiverClient.Sha256Async(path));
+        File.Delete(path);
+    }
+}

@@ -866,9 +866,16 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
         int n = r.items.size();
         String[] names = new String[n];
         long[] sizes = new long[n];
+        String[] shas = new String[n];
         for (int i = 0; i < n; i++) {
             names[i] = r.items.get(i).name;
             sizes[i] = r.items.get(i).size;
+            // The TV keeps recent files by fingerprint: the same photo is not sent twice
+            try (InputStream in = r.items.get(i).open(getContentResolver())) {
+                shas[i] = ProyectaClient.sha256(in);
+            } catch (IOException | SecurityException e) {
+                shas[i] = "";
+            }
         }
         final boolean firstTime = tv.token.isEmpty();
         main.post(() -> {
@@ -878,7 +885,7 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
 
         ProyectaClient c = new ProyectaClient(tv.address, tv.port);
         client = c;
-        ProyectaClient.Answer a = c.startShow(prefs.getName(), tv.token, names, sizes, 0);
+        ProyectaClient.Answer a = c.startShow(prefs.getName(), tv.token, names, sizes, shas, 0);
         if (cancelled) {
             return;
         }
@@ -896,11 +903,21 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
             prefs.saveTvs(tvs);
         });
 
+        final java.util.Set<Integer> have = new java.util.HashSet<>();
+        org.json.JSONArray haveJson = a.body.optJSONArray("have");
+        for (int i = 0; haveJson != null && i < haveJson.length(); i++) {
+            have.add(haveJson.optInt(i, -1));
+        }
         final long total = r.totalBytes();
         long done = 0;
         for (int i = 0; i < n; i++) {
             if (cancelled) {
                 return;
+            }
+            if (have.contains(i)) {
+                // Already on the TV
+                done += r.items.get(i).size;
+                continue;
             }
             final int index = i;
             final long before = done;

@@ -55,9 +55,12 @@ code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:4790
 python3 -I tools/ci/make_show_files.py "$OUT/files"
 png_size=$(stat -c%s "$OUT/files/foto.png")
 pdf_size=$(stat -c%s "$OUT/files/clase.pdf")
+png_sha=$(sha256sum "$OUT/files/foto.png" | cut -d' ' -f1)
+pdf_sha=$(sha256sum "$OUT/files/clase.pdf" | cut -d' ' -f1)
 # The first time, the TV asks; "No mostrar" has the focus, "Mostrar" is to its right
+files_json="[{\"name\":\"foto.png\",\"size\":$png_size,\"sha256\":\"$png_sha\"},{\"name\":\"clase.pdf\",\"size\":$pdf_size,\"sha256\":\"$pdf_sha\"}]"
 curl -s --max-time 70 -X POST -H 'Content-Type: application/json' \
-  -d "{\"sender\":\"CI\",\"files\":[{\"name\":\"foto.png\",\"size\":$png_size},{\"name\":\"clase.pdf\",\"size\":$pdf_size}]}" \
+  -d "{\"sender\":\"CI\",\"files\":$files_json}" \
   http://127.0.0.1:47900/api/v1/show > "$OUT/show.json" &
 ask=$!
 sleep 5
@@ -126,6 +129,20 @@ PY
   if curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"show"'; then
     fail "The slideshow did not end"
   fi
+  # Showing the same files again: the TV still has them and nothing is sent
+  curl -sf --max-time 10 -X POST -H 'Content-Type: application/json' \
+    -d "{\"sender\":\"CI\",\"token\":\"$token\",\"files\":$files_json}" \
+    http://127.0.0.1:47900/api/v1/show > "$OUT/show-again.json" || fail "Showing the files again failed"
+  echo "show again: $(cat "$OUT/show-again.json")"
+  grep -q '"have":\[0,1\]' "$OUT/show-again.json" || fail "The TV did not keep the files it showed"
+  again=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["session"])' "$OUT/show-again.json")
+  curl -sf --max-time 5 -X POST -H 'Content-Type: application/json' -d "{\"session\":\"$again\",\"action\":\"start\"}" \
+    "$base/control" > /dev/null || fail "The slideshow from cached files did not start"
+  sleep 3
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"count":3' || fail "The cached slideshow is not showing"
+  curl -sf --max-time 5 -X POST -H 'Content-Type: application/json' -d "{\"session\":\"$again\",\"action\":\"stop\"}" "$base/control" > /dev/null
+  sleep 2
+  echo "Cached files passed"
   echo "Slideshow passed"
 fi
 

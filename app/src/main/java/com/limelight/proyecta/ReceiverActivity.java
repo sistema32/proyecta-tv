@@ -210,6 +210,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
 
         bindHomeViews();
         tvOverlay = TvOverlay.attach(this);
+        showCache = new ShowCache(new File(getCacheDir(), "showcache"));
+        new Thread(() -> showCache.prune(System.currentTimeMillis()), "ProyectaCachePrune").start();
         orientation = getResources().getConfiguration().orientation;
         // Phones and tablets draw under the status and navigation bars (Android 15+); TVs have none
         SenderUi.fitSystemBars(findViewById(android.R.id.content));
@@ -394,6 +396,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     // ---- Showing files (pictures, PDF, videos) ----
 
     private ShowSession showSession;
+    private ShowCache showCache;
 
     @Override
     public ControlServer.Response onShow(InetAddress sender, JSONObject request) {
@@ -431,6 +434,18 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
 
         ShowSession session = new ShowSession(host, show, new File(getCacheDir(), "show"),
                 System.currentTimeMillis());
+        // Files shown recently are not sent again
+        for (int i = 0; i < show.items.size(); i++) {
+            ShowRequest.Item item = show.items.get(i);
+            File cached = showCache.find(item.sha256, item.size);
+            if (cached != null) {
+                try {
+                    session.useCached(i, cached);
+                } catch (IOException e) {
+                    LimeLog.warning("Cached file not usable: " + e);
+                }
+            }
+        }
         synchronized (stateLock) {
             if (showSession != null && !showSession.started) {
                 showSession.delete();
@@ -441,6 +456,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         try {
             o.put("state", "ready");
             o.put("session", session.id);
+            o.put("have", new org.json.JSONArray(session.receivedIndexes()));
             if (newToken != null) {
                 o.put("token", newToken);
             }
@@ -472,6 +488,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         }
         try {
             s.receive(index, in, length);
+            showCache.store(s.fileFor(index), s.request.items.get(index).sha256);
         } catch (IllegalArgumentException e) {
             return ControlServer.Response.of(400, "error", e.getMessage());
         } catch (IOException e) {
