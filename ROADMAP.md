@@ -24,6 +24,10 @@ Estado actual (v0.2.0): **las fases 0 a 3 están implementadas** (ver «Estado»
 | 3.4 PIN de administrador | Hecho |
 | 3.5 Configuración masiva | Hecho: *Menú → Configurar una TV*, archivo `proyecta.json` y `--configure-tv` |
 | Extra | Nombre del Wi-Fi arriba en la TV y en el PC |
+| 4.1 Arreglos tras la prueba real | Pendiente: espera los resultados de `docs/PRUEBA.md` |
+| 4.2 Pruebas automáticas | Hecho: JUnit (TV), xUnit (PC) y unittest (Python) en CI; códigos de sala compartidos en `tests/roomcode-vectors.txt` |
+| 4.3 Prueba en emulador | Hecho: CI instala el APK en un emulador de Android TV y revisa el servidor de control (`tools/ci/emulator-smoke.sh`) |
+| 4.4 Versión fija de Sunshine | Hecho: se instala la versión probada (v2026.1216.54335), con soporte para la API de PIN antigua |
 
 Las fases van en orden: cada una parte de lo aprendido en la anterior. Las estimaciones son de trabajo de desarrollo; no incluyen el tiempo de prueba en sala.
 

@@ -93,7 +93,10 @@ public sealed class DiagnosticsWindow : DarkDialog
         Line("  Instalado", exe ?? "NO");
         if (exe != null)
         {
-            Line("  Versión", FileVersionInfo.GetVersionInfo(exe).ProductVersion ?? "?");
+            var installed = SunshineManager.InstalledVersion();
+            Line("  Versión", (installed ?? "?") + (SunshineManager.IsTestedVersion(installed)
+                ? " (probada con Proyecta)"
+                : $" — Proyecta se probó con {SunshineManager.TestedVersion}"));
             Line("  Servicio", await Task.Run(SunshineManager.ServiceState) ?? "no existe");
             Line("  Puerto 47989 (TVs)", await SunshineManager.IsStreamingPortOpenAsync() ? "escuchando" : "CERRADO");
             Line("  Puerto 47990 (API local)", await SunshineManager.IsLocalPortOpenAsync(47990) ? "escuchando" : "CERRADO");

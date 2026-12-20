@@ -44,6 +44,13 @@ public sealed class SunshineManager
 {
     public const string ServiceName = "SunshineService";
     public const string ReleasesUrl = "https://github.com/LizardByte/Sunshine/releases/latest";
+
+    /// <summary>
+    /// The Sunshine release Proyecta was tested with; it is what "Instalar Sunshine" installs.
+    /// Newer versions usually work, but Sunshine has changed its API before (v2026.906 changed
+    /// PIN pairing), so update this only after testing pairing and casting with the new one.
+    /// </summary>
+    public const string TestedVersion = "v2026.1216.54335";
     private const string ApiBase = "https://localhost:47990";
     private const int StreamHttpPort = 47989;
 
@@ -135,10 +142,23 @@ public sealed class SunshineManager
         using var http = new HttpClient();
         http.DefaultRequestHeaders.UserAgent.ParseAdd("ProyectaPC/0.1");
 
-        progress.Report("Buscando la última versión de Sunshine…");
-        var release = await http.GetFromJsonAsync<GithubRelease>(
-            "https://api.github.com/repos/LizardByte/Sunshine/releases/latest", ct)
-            ?? throw new InvalidOperationException("No se pudo leer la versión más reciente de Sunshine.");
+        progress.Report($"Buscando Sunshine {TestedVersion}…");
+        GithubRelease? release;
+        try
+        {
+            release = await http.GetFromJsonAsync<GithubRelease>(
+                $"https://api.github.com/repos/LizardByte/Sunshine/releases/tags/{TestedVersion}", ct);
+        }
+        catch (HttpRequestException)
+        {
+            // The tested release was removed: fall back to the latest one
+            release = await http.GetFromJsonAsync<GithubRelease>(
+                "https://api.github.com/repos/LizardByte/Sunshine/releases/latest", ct);
+        }
+        if (release == null)
+        {
+            throw new InvalidOperationException("No se pudo leer la versión de Sunshine a instalar.");
+        }
 
         var asset = release.Assets.FirstOrDefault(a =>
                         a.Name.Contains("windows", StringComparison.OrdinalIgnoreCase)
@@ -652,6 +672,8 @@ public sealed class SunshineManager
     /// <summary>
     /// Waits until Sunshine reports a pairing request from the TV at
     /// <paramref name="tvAddress"/> and returns it.
+    /// Sunshine before v2026.906 cannot list pending requests; then a request with an empty
+    /// <see cref="PendingPairing.Id"/> is returned and the PIN is sent the old way.
     /// </summary>
     public async Task<PendingPairing?> WaitForPairingRequestAsync(string tvAddress, TimeSpan timeout, CancellationToken ct)
     {
@@ -660,7 +682,15 @@ public sealed class SunshineManager
         while (DateTime.UtcNow < deadline)
         {
             ct.ThrowIfCancellationRequested();
-            var pending = await http.GetFromJsonAsync<PendingPairings>(ApiBase + "/api/pin", ct);
+            using var resp = await http.GetAsync(ApiBase + "/api/pin", ct);
+            if (IsLegacyPinApi(resp.StatusCode))
+            {
+                // Give the TV's pairing request a moment to reach Sunshine
+                await Task.Delay(1500, ct);
+                return new PendingPairing { Id = "", Address = tvAddress };
+            }
+            resp.EnsureSuccessStatusCode();
+            var pending = await resp.Content.ReadFromJsonAsync<PendingPairings>(cancellationToken: ct);
             if (pending != null)
             {
                 var match = pending.Pairings.FirstOrDefault(p => SameAddress(p.Address, tvAddress));
@@ -684,14 +714,51 @@ public sealed class SunshineManager
     {
         using var http = CreateApiClient(TimeSpan.FromSeconds(60));
         var name = string.IsNullOrWhiteSpace(tvName) ? "Proyecta TV" : tvName;
-        using var resp = await http.PostAsJsonAsync(ApiBase + "/api/pin",
-            new { pairing_id = pairing.Id, pin, name = name.Length > 100 ? name[..100] : name }, ct);
+        if (name.Length > 100)
+        {
+            name = name[..100];
+        }
+        using var resp = await http.PostAsJsonAsync(ApiBase + "/api/pin", BuildPinRequest(pairing, pin, name), ct);
         if (!resp.IsSuccessStatusCode)
         {
             return false;
         }
         var result = await resp.Content.ReadFromJsonAsync<StatusResponse>(cancellationToken: ct);
         return result?.Status == true;
+    }
+
+    /// <summary>Sunshine before v2026.906 has no GET /api/pin.</summary>
+    internal static bool IsLegacyPinApi(HttpStatusCode status) =>
+        status is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed;
+
+    /// <summary>The body of POST /api/pin for the current API, or the old one when there is no pairing id.</summary>
+    internal static object BuildPinRequest(PendingPairing pairing, string pin, string name) =>
+        string.IsNullOrEmpty(pairing.Id)
+            ? new { pin, name }
+            : new { pairing_id = pairing.Id, pin, name };
+
+    /// <summary>Installed Sunshine version (for example "2026.1216.54335"), or null.</summary>
+    public static string? InstalledVersion()
+    {
+        var exe = FindExecutable();
+        if (exe == null)
+        {
+            return null;
+        }
+        var info = FileVersionInfo.GetVersionInfo(exe);
+        var v = info.ProductVersion ?? info.FileVersion;
+        return string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+    }
+
+    /// <summary>True when the installed version is the one Proyecta was tested with.</summary>
+    public static bool IsTestedVersion(string? installed) =>
+        installed != null && NormalizeVersion(installed) == NormalizeVersion(TestedVersion);
+
+    internal static string NormalizeVersion(string v)
+    {
+        v = v.Trim().TrimStart('v', 'V');
+        var plus = v.IndexOfAny(new[] { '+', '-', ' ' });
+        return plus > 0 ? v[..plus] : v;
     }
 
     private static bool SameAddress(string a, string b)

@@ -60,27 +60,52 @@ def _sunshine_opener():
     return opener, {"Content-Type": "application/json", "Authorization": f"Basic {token}"}
 
 
+def find_pending_pairing(pairings, tv_address):
+    """Picks the TV's request from Sunshine's pending pairings (GET /api/pin)."""
+    match = [p for p in pairings if p.get("address", "").replace("::ffff:", "") == tv_address]
+    if match:
+        return match[0]["id"]
+    # Only one device is pairing: it must be our TV even if the address is written differently
+    if len(pairings) == 1:
+        return pairings[0]["id"]
+    return None
+
+
+def pin_request_body(pairing_id, pin, device_name):
+    """Since v2026.906 Sunshine needs the pairing id; older versions take only pin and name."""
+    if pairing_id:
+        return {"pairing_id": pairing_id, "pin": pin, "name": device_name}
+    return {"pin": pin, "name": device_name}
+
+
 def submit_pin_to_sunshine(pin, device_name, tv_address):
-    """Recent Sunshine versions list pending pairings (GET /api/pin) and
-    approve one by id (POST /api/pin with pairing_id, pin and name)."""
+    """Recent Sunshine versions list pending pairings (GET /api/pin) and approve one by id;
+    older ones have no list and approve whatever request is waiting."""
     opener, headers = _sunshine_opener()
     try:
         pairing_id = None
+        legacy = False
         for _ in range(20):
             req = urllib.request.Request(f"{SUNSHINE_API}/api/pin", headers=headers)
-            with opener.open(req, timeout=10) as resp:
-                pairings = json.loads(resp.read() or b"{}").get("pairings", [])
-            match = [p for p in pairings if p.get("address", "").replace("::ffff:", "") == tv_address]
-            if match or len(pairings) == 1:
-                pairing_id = (match or pairings)[0]["id"]
+            try:
+                with opener.open(req, timeout=10) as resp:
+                    pairings = json.loads(resp.read() or b"{}").get("pairings", [])
+            except urllib.error.HTTPError as e:
+                if e.code in (404, 405):
+                    legacy = True
+                    time.sleep(1.5)
+                    break
+                raise
+            pairing_id = find_pending_pairing(pairings, tv_address)
+            if pairing_id:
                 break
             time.sleep(0.7)
-        if not pairing_id:
+        if not pairing_id and not legacy:
             print("Sunshine no recibió la solicitud de emparejamiento de la TV.")
             return False
         req = urllib.request.Request(
             f"{SUNSHINE_API}/api/pin", method="POST", headers=headers,
-            data=json.dumps({"pairing_id": pairing_id, "pin": pin, "name": device_name}).encode())
+            data=json.dumps(pin_request_body(pairing_id, pin, device_name)).encode())
         with opener.open(req, timeout=60) as resp:
             return json.loads(resp.read() or b"{}").get("status") is True
     except urllib.error.HTTPError as e:
