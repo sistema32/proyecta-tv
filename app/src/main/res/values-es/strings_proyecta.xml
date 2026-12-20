@@ -299,4 +299,10 @@
         <item quantity="other">%d minutos</item>
     </plurals>
     <string name="sender_add_files">+ Agregar fotos, PDF o videos</string>
+    <string name="web_stop">Detener lo que muestra la TV</string>
+    <string name="web_stop_hint">Libera la TV para que otro la use. Solo funciona con el código que escaneaste en esta TV.</string>
+    <string name="web_stop_done">Listo: la TV quedó libre.</string>
+    <string name="web_stop_old_code">Este código QR ya no es válido. Escanea otra vez el de la TV.</string>
+    <string name="web_state_show">Mostrando archivos</string>
+    <string name="web_detail_show">La TV está mostrando fotos o documentos.</string>
 </resources>

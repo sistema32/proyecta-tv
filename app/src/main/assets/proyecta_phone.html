@@ -22,7 +22,7 @@ header{display:flex;align-items:center;gap:10px;margin-bottom:18px}
 .tvname{font-size:22px;font-weight:700;color:#fff;word-break:break-word}
 .pill{display:inline-flex;align-items:center;gap:7px;margin-top:4px;padding:3px 10px 3px 8px;border-radius:99px;font-size:13px;font-weight:600;background:rgba(0,0,0,.25)}
 .pill i{width:8px;height:8px;border-radius:50%;background:currentColor}
-.s-idle{color:#7CE3AC}.s-connecting{color:#8EC5FF}.s-pairing{color:#FFC27A}.s-streaming{color:#7CE3AC}.s-error{color:#FFB4A9}.s-offline{color:#B8C0C8}
+.s-idle{color:#7CE3AC}.s-show{color:#7CE3AC}.s-connecting{color:#8EC5FF}.s-pairing{color:#FFC27A}.s-streaming{color:#7CE3AC}.s-error{color:#FFB4A9}.s-offline{color:#B8C0C8}
 .detail{margin:14px 0 0;color:#D6E4F0;font-size:15px}
 .pin{display:none;margin-top:16px;background:#0E1116;border-radius:16px;padding:18px 16px;text-align:center}
 .pin h2{margin:0 0 12px;font-size:14px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#FFC27A}
@@ -36,6 +36,10 @@ ol{list-style:none;margin:0;padding:0;counter-reset:s}
 li{counter-increment:s;display:flex;gap:12px;align-items:flex-start;padding:8px 0;font-size:15px;color:#D2D8DE}
 li::before{content:counter(s);flex:none;width:26px;height:26px;border-radius:50%;background:#2E7DF6;color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;margin-top:-1px}
 li.done::before{background:#2FB872}
+.stop{display:none;margin-top:16px}
+.stop button{width:100%;padding:14px;border:0;border-radius:14px;background:#E5484D;color:#fff;font-size:16px;font-weight:700;font-family:inherit}
+.stop button:disabled{opacity:.6}
+.stop p{margin:8px 0 0;font-size:13.5px;color:#D6E4F0;text-align:center}
 footer{margin-top:16px;text-align:center;font-size:12.5px;color:#7A848E}
 </style>
 </head>
@@ -61,6 +65,10 @@ footer{margin-top:16px;text-align:center;font-size:12.5px;color:#7A848E}
     <p id="pinHint"></p>
   </div>
   <div class="rescan" id="rescan"></div>
+  <div class="stop" id="stopBox">
+    <button type="button" id="stopButton"></button>
+    <p id="stopHint"></p>
+  </div>
 </section>
 
 <section class="card">
@@ -82,6 +90,24 @@ footer{margin-top:16px;text-align:center;font-size:12.5px;color:#7A848E}
   $('pinTitle').textContent = t.web_pin_title;
   $('stepsTitle').textContent = t.web_steps_title;
   $('liveText').textContent = t.web_live;
+  $('stopButton').textContent = t.web_stop;
+  $('stopHint').textContent = t.web_stop_hint;
+  $('stopButton').onclick = function () {
+    var b = $('stopButton');
+    b.disabled = true;
+    var x = new XMLHttpRequest();
+    x.open('POST', '/api/v1/web/stop?k=' + encodeURIComponent(key));
+    x.timeout = 10000;
+    x.onload = function () {
+      b.disabled = false;
+      var m = '';
+      try { m = JSON.parse(x.responseText).message || ''; } catch (e) {}
+      $('stopHint').textContent = x.status === 200 ? t.web_stop_done : (m || t.web_stop_old_code);
+      poll();
+    };
+    x.onerror = x.ontimeout = function () { b.disabled = false; };
+    x.send();
+  };
 
   function render(st) {
     var name = st.name || '';
@@ -92,6 +118,7 @@ footer{margin-top:16px;text-align:center;font-size:12.5px;color:#7A848E}
     $('name').textContent = name;
 
     var state = st.state || 'offline';
+    if (state === 'idle' && st.show) state = 'show';
     if (state === 'idle' && st.lastError) state = 'error';
     var pc = st.sender || '';
     var texts = {
@@ -99,10 +126,15 @@ footer{margin-top:16px;text-align:center;font-size:12.5px;color:#7A848E}
       connecting: [t.web_state_connecting, fmt(t.web_detail_connecting, pc)],
       pairing: [t.web_state_pairing, fmt(t.web_detail_pairing, pc)],
       streaming: [t.web_state_streaming, fmt(t.web_detail_streaming, pc)],
+      show: [t.web_state_show, t.web_detail_show],
       error: [t.web_state_error, st.lastError || ''],
       offline: [t.web_state_offline, t.web_detail_offline]
     }[state] || [state, ''];
     $('pill').className = 'pill s-' + state;
+    // Only with the key from the QR code: anyone in the room can free the TV
+    var canStop = key && (state === 'streaming' || state === 'show');
+    if (canStop && $('stopBox').style.display !== 'block') $('stopHint').textContent = t.web_stop_hint;
+    $('stopBox').style.display = canStop ? 'block' : 'none';
     $('stateText').textContent = texts[0];
     $('detail').textContent = texts[1];
 
@@ -125,7 +157,7 @@ footer{margin-top:16px;text-align:center;font-size:12.5px;color:#7A848E}
     }
 
     var steps = [t.web_step1, t.web_step2, fmt(t.web_step3, name), t.web_step4];
-    var reached = {idle: 0, error: 0, offline: 0, connecting: 3, pairing: 3, streaming: 4}[state] || 0;
+    var reached = {idle: 0, error: 0, offline: 0, connecting: 3, pairing: 3, streaming: 4, show: 0}[state] || 0;
     var ol = $('steps');
     ol.textContent = '';
     steps.forEach(function (s, i) {

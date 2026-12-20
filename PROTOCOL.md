@@ -65,6 +65,10 @@ Respuestas:
 
 Si la TV ya muestra otro computador, depende de *Ajustes → Otro computador quiere transmitir*: **No permitir** (`409`), **Preguntar en la TV** (por defecto; `202 waiting_approval`) o **Permitir siempre**. El mismo computador que está transmitiendo siempre puede volver a conectarse.
 
+## `POST /api/v1/web/stop?k=<clave>`
+
+El botón «Detener» de la página del QR: termina la transmisión o la presentación de archivos, sea de quien sea. Necesita la clave del QR (`403` si no es la vigente), así que solo lo usa quien está en la sala y escaneó el código de esta TV. `/api/v1/status` trae `"show": true` mientras la TV muestra archivos.
+
 ## `POST /api/v1/stop`
 
 Detiene la transmisión. Solo lo acepta desde la IP que está transmitiendo (si no, responde `403`).
@@ -157,7 +161,7 @@ La TV muestra un código de 4 caracteres (por ejemplo `26-TE`) que el computador
 - El emparejamiento usa el mecanismo de Moonlight y Sunshine: certificados de cliente y servidor fijados, más un PIN que solo se ve en la TV.
 - Entregar el PIN a Sunshine requiere el usuario y la contraseña de la interfaz web de Sunshine de ese computador.
 - El canal de control no está cifrado ni autenticado. Cualquier equipo de la red puede pedir que la TV muestre **su propia** pantalla (que antes debe emparejarse con el PIN), pero no puede hacer que muestre la de otro.
-- Poner en negro, congelar o detener solo lo puede hacer el computador que está transmitiendo.
+- Poner en negro, congelar o detener solo lo puede hacer el computador que está transmitiendo, salvo «Detener» en la página del QR, que exige la clave de ese QR.
 - Los ajustes solo cambian con el PIN de administrador o con aprobación en la propia TV.
 - El temporizador, el aviso y las teclas de diapositivas desde un celular usan el mismo token que «Mostrar archivos». Las teclas solo pueden ser flechas y Re Pág/Av Pág.
 - Mostrar archivos requiere aprobación en la TV la primera vez; después, el token que la TV entregó a ese computador. Solo se aceptan fotos, PDF y videos, y se guardan en la caché de la app hasta que termina la presentación.

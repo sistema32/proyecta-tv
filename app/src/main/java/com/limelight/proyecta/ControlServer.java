@@ -81,6 +81,11 @@ public class ControlServer {
             return Response.of(404, "error", "Not found");
         }
 
+        /** "Stop" on the phone page from the QR code, with the page's key. */
+        default Response onWebStop(InetAddress sender, String key) {
+            return Response.of(404, "error", "Not found");
+        }
+
         /** A phone sends a slide key for the casting computer. */
         default Response onKeyPress(InetAddress sender, JSONObject request) {
             return Response.of(404, "error", "Not found");
@@ -300,6 +305,8 @@ public class ControlServer {
                 response = handler.onShow(sender, body);
             } else if (path.equals("/api/v1/show/control") && method.equals("POST")) {
                 response = handler.onShowControl(sender, body);
+            } else if (path.equals("/api/v1/web/stop") && method.equals("POST")) {
+                response = handler.onWebStop(sender, queryParam(query, "k"));
             } else if (path.equals("/api/v1/overlay") && method.equals("POST")) {
                 response = handler.onOverlay(sender, body);
             } else if (path.equals("/api/v1/keys") && method.equals("GET")) {

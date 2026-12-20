@@ -785,6 +785,10 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 if (currentSender != null && state != State.IDLE) {
                     o.put("sender", currentSender);
                 }
+                if (state == State.IDLE && SlideshowActivity.State.active) {
+                    // Files on screen: the page offers "Stop" too
+                    o.put("show", true);
+                }
                 if (state == State.PAIRING && currentPin != null && isCurrentWebKey(key)) {
                     o.put("pin", currentPin);
                 }
@@ -799,6 +803,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             "web_detail_idle", "web_detail_connecting", "web_detail_pairing", "web_detail_streaming",
             "web_detail_offline", "web_pin_title", "web_pin_hint", "web_pin_rescan",
             "web_steps_title", "web_step1", "web_step2", "web_step3", "web_step4", "web_address", "web_code",
+            "web_stop", "web_stop_hint", "web_stop_done", "web_stop_old_code", "web_state_show", "web_detail_show",
     };
     private static final int[] WEB_STRING_IDS = {
             R.string.web_page_title, R.string.web_live, R.string.web_state_idle, R.string.web_state_connecting,
@@ -807,6 +812,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             R.string.web_detail_offline, R.string.web_pin_title, R.string.web_pin_hint, R.string.web_pin_rescan,
             R.string.web_steps_title, R.string.web_step1, R.string.web_step2, R.string.web_step3, R.string.web_step4, R.string.web_address,
             R.string.web_code,
+            R.string.web_stop, R.string.web_stop_hint, R.string.web_stop_done, R.string.web_stop_old_code,
+            R.string.web_state_show, R.string.web_detail_show,
     };
 
     /** The phone page opened from the QR code: a self-contained page that polls /api/v1/status. */
@@ -986,6 +993,33 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             }
         }
         stopStreamAndWait();
+        return ControlServer.Response.of(200, "idle", null);
+    }
+
+    /**
+     * "Stop" on the page opened from the QR code: whoever is in the room and scanned the code can
+     * free the TV, without knowing which computer is showing. Needs the key from the QR code.
+     */
+    @Override
+    public ControlServer.Response onWebStop(InetAddress sender, String key) {
+        if (!isCurrentWebKey(key)) {
+            return ControlServer.Response.of(403, "error", getString(R.string.web_stop_old_code));
+        }
+        boolean streaming;
+        synchronized (stateLock) {
+            streaming = state == State.STREAMING;
+        }
+        boolean showing = SlideshowActivity.State.active;
+        if (!streaming && !showing) {
+            return ControlServer.Response.of(200, "idle", null);
+        }
+        DiagnosticsLog.event("Stopped from the phone page (" + sender.getHostAddress() + ")");
+        if (showing) {
+            stopSlideshow();
+        }
+        if (streaming) {
+            stopStreamAndWait();
+        }
         return ControlServer.Response.of(200, "idle", null);
     }
 

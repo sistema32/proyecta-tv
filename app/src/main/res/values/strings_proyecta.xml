@@ -299,4 +299,10 @@
         <item quantity="other">%d minutes</item>
     </plurals>
     <string name="sender_add_files">+ Add photos, PDF or videos</string>
+    <string name="web_stop">Stop what the TV shows</string>
+    <string name="web_stop_hint">Frees the TV for someone else. Only works with the code you scanned on this TV.</string>
+    <string name="web_stop_done">Done: the TV is free.</string>
+    <string name="web_stop_old_code">This QR code is no longer valid. Scan the one on the TV again.</string>
+    <string name="web_state_show">Showing files</string>
+    <string name="web_detail_show">The TV is showing photos or documents.</string>
 </resources>

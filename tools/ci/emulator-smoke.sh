@@ -161,6 +161,10 @@ PY
   sleep 1
   curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"index":0' || fail "Going to the first slide did not work"
   echo "Adding files and going to a slide passed"
+  # "Stop" on the phone page needs the key from the QR code
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST "http://127.0.0.1:47900/api/v1/web/stop?k=wrongkey")
+  [ "$code" = 403 ] || fail "Stop from the phone page with a wrong key answered $code, expected 403"
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/status | grep -q '"show":true' || fail "The phone page does not see the slideshow"
   curl -sf --max-time 5 -X POST -H 'Content-Type: application/json' -d "{\"session\":\"$again\",\"action\":\"stop\"}" "$base/control" > /dev/null
   sleep 2
   echo "Cached files passed"
