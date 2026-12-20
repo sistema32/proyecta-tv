@@ -106,7 +106,7 @@ android {
 
         // Proyecta TV 0.1, based on Moonlight 12.2 (versionCode 315)
         // A release tag (v1.2.3) sets PROYECTA_VERSION in CI; versionCode grows with it
-        def proyectaVersion = System.getenv("PROYECTA_VERSION") ?: "0.2.0"
+        def proyectaVersion = System.getenv("PROYECTA_VERSION") ?: "0.3.0"
         def versionParts = proyectaVersion.tokenize('.').collect { it.isInteger() ? it.toInteger() : 0 } + [0, 0, 0]
         versionName proyectaVersion
         versionCode = versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
