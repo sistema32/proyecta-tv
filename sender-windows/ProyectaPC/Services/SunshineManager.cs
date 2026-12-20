@@ -767,6 +767,122 @@ public sealed class SunshineManager
         return string.Equals(Norm(a), Norm(b), StringComparison.OrdinalIgnoreCase);
     }
 
+    // ---- Paired TVs (Sunshine's client list) ----
+
+    public sealed class PairedClient
+    {
+        [JsonPropertyName("name")] public string Name { get; set; } = "";
+        [JsonPropertyName("uuid")] public string Uuid { get; set; } = "";
+    }
+
+    private sealed class ClientList
+    {
+        [JsonPropertyName("named_certs")] public List<PairedClient> NamedCerts { get; set; } = new();
+    }
+
+    /// <summary>
+    /// The name a TV is paired under in Sunshine: its name plus the start of its id, so that two TVs
+    /// with the same name can be told apart (and one can be forgotten without the other).
+    /// </summary>
+    public static string PairingName(string tvName, string? tvId)
+    {
+        var name = string.IsNullOrWhiteSpace(tvName) ? "Proyecta TV" : tvName.Trim();
+        if (!string.IsNullOrEmpty(tvId))
+        {
+            name += " (" + (tvId.Length > 6 ? tvId[..6] : tvId) + ")";
+        }
+        return name.Length > 100 ? name[..100] : name;
+    }
+
+    internal static List<PairedClient> ParseClients(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<ClientList>(json)?.NamedCerts ?? new List<PairedClient>();
+        }
+        catch (JsonException)
+        {
+            return new List<PairedClient>();
+        }
+    }
+
+    /// <summary>
+    /// The Sunshine entries of a TV: those with its pairing name, or, for TVs paired before Proyecta
+    /// added the id to the name, the one entry with its plain name (only if there is exactly one).
+    /// </summary>
+    internal static List<string> ClientsOf(List<PairedClient> clients, string? pairingName, string? plainName)
+    {
+        var exact = clients.Where(c => !string.IsNullOrEmpty(pairingName) && c.Name == pairingName)
+            .Select(c => c.Uuid).ToList();
+        if (exact.Count > 0)
+        {
+            return exact;
+        }
+        var plain = clients.Where(c => !string.IsNullOrEmpty(plainName) && c.Name == plainName).ToList();
+        return plain.Count == 1 ? new List<string> { plain[0].Uuid } : new List<string>();
+    }
+
+    /// <summary>
+    /// When a TV pairs again (for example after it forgot this computer), Sunshine keeps the old entry
+    /// too. Returns the older entries with this pairing name; the last one is the new pairing.
+    /// </summary>
+    internal static List<string> OlderDuplicates(List<PairedClient> clients, string pairingName)
+    {
+        var same = clients.Where(c => c.Name == pairingName).Select(c => c.Uuid).ToList();
+        return same.Count > 1 ? same.Take(same.Count - 1).ToList() : new List<string>();
+    }
+
+    public async Task<List<PairedClient>> ListClientsAsync(CancellationToken ct = default)
+    {
+        using var http = CreateApiClient();
+        return ParseClients(await http.GetStringAsync(ApiBase + "/api/clients/list", ct));
+    }
+
+    private async Task<bool> UnpairAsync(HttpClient http, string uuid, CancellationToken ct)
+    {
+        using var resp = await http.PostAsJsonAsync(ApiBase + "/api/clients/unpair", new { uuid }, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            return false;
+        }
+        var result = await resp.Content.ReadFromJsonAsync<StatusResponse>(cancellationToken: ct);
+        return result?.Status == true;
+    }
+
+    /// <summary>Unpairs a TV, so it asks for the PIN again next time. Returns how many entries were removed.</summary>
+    public async Task<int> UnpairTvAsync(string? pairingName, string? plainName, CancellationToken ct = default)
+    {
+        using var http = CreateApiClient();
+        var clients = ParseClients(await http.GetStringAsync(ApiBase + "/api/clients/list", ct));
+        var removed = 0;
+        foreach (var uuid in ClientsOf(clients, pairingName, plainName))
+        {
+            if (await UnpairAsync(http, uuid, ct))
+            {
+                removed++;
+            }
+        }
+        return removed;
+    }
+
+    /// <summary>After a pairing, removes the older Sunshine entries of the same TV. Best effort.</summary>
+    public async Task RemoveOlderPairingsAsync(string pairingName, CancellationToken ct = default)
+    {
+        try
+        {
+            using var http = CreateApiClient();
+            var clients = ParseClients(await http.GetStringAsync(ApiBase + "/api/clients/list", ct));
+            foreach (var uuid in OlderDuplicates(clients, pairingName))
+            {
+                await UnpairAsync(http, uuid, ct);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // Only tidiness: the new pairing works either way
+        }
+    }
+
     private HttpClient CreateApiClient(TimeSpan? timeout = null)
     {
         var handler = new HttpClientHandler

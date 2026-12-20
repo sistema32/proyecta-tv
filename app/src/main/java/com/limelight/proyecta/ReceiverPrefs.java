@@ -61,6 +61,8 @@ public class ReceiverPrefs {
     private static final String KEY_AUTOSTART = "autostart";
     private static final String KEY_SCREENSAVER = "screensaver";
     private static final String KEY_LOCATION_ASKED = "location_asked";
+    private static final String KEY_PC_HISTORY = "pc_history";
+    private static final String KEY_PC_FORGOTTEN = "pc_forgotten";
     private static final String KEY_ADMIN_HASH = "admin_pin_hash";
     private static final String KEY_ADMIN_SALT = "admin_pin_salt";
 
@@ -161,6 +163,19 @@ public class ReceiverPrefs {
 
     public void setLocationAsked() {
         prefs.edit().putBoolean(KEY_LOCATION_ASKED, true).apply();
+    }
+
+    // ---- PCs that used this TV ----
+
+    public synchronized PcHistory getPcHistory() {
+        return new PcHistory(prefs.getString(KEY_PC_HISTORY, null), prefs.getString(KEY_PC_FORGOTTEN, null));
+    }
+
+    public synchronized void savePcHistory(PcHistory history) {
+        prefs.edit()
+                .putString(KEY_PC_HISTORY, history.pcsJson())
+                .putString(KEY_PC_FORGOTTEN, history.forgottenJson())
+                .apply();
     }
 
     // ---- Administrator PIN (protects settings on the TV and remote configuration) ----

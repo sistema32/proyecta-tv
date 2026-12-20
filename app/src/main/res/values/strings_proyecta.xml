@@ -46,6 +46,12 @@
     <string name="devices_empty">No computer has connected to this TV yet.</string>
     <string name="devices_forget">Forget %1$s? It will need the PIN again next time.</string>
     <string name="devices_forget_button">Forget</string>
+    <string name="devices_paired">Paired</string>
+    <string name="devices_not_paired">Not paired</string>
+    <string name="devices_last">last connected %1$s</string>
+    <string name="devices_never">never showed its screen</string>
+    <string name="devices_today">today %1$s</string>
+    <string name="devices_yesterday">yesterday %1$s</string>
     <string name="receiver_hero_title">Scan the QR code</string>
     <string name="receiver_hero_sub">With your phone camera you will see how to connect your computer to “%1$s” and the PIN to pair it.</string>
     <string name="status_offline">No network</string>

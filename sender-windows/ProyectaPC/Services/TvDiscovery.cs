@@ -2,8 +2,6 @@ using Zeroconf;
 
 namespace ProyectaPC.Services;
 
-public sealed record TvEntry(string Name, string Address, int Port, string? Id, bool Manual);
-
 /// <summary>Finds Proyecta TV receivers announced over mDNS as _proyecta._tcp.</summary>
 public static class TvDiscovery
 {

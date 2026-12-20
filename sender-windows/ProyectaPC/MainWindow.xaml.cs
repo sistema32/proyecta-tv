@@ -31,6 +31,9 @@ public partial class MainWindow : Window
     private string _screenMode = "live";
     private NetworkState? _net;
     private UpdateChecker.Update? _update;
+    private DateTime _lastSubnetSearch = DateTime.MinValue;
+    // Set when this cast needed a PIN: the name the TV was paired under in Sunshine
+    private string? _newPairingName;
 
     // Global shortcuts while casting: Ctrl+Alt+B (black) and Ctrl+Alt+F (freeze)
     private const int HotkeyBlack = 1;
@@ -47,6 +50,11 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        if (_settings.ManualTvs.Count > 0)
+        {
+            TvMemory.Migrate(_settings);
+            _settings.Save();
+        }
         _sunshine = new SunshineManager(_settings);
         TxtVersion.Text = "v" + (typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.1.0");
         MenuAllowInput.IsChecked = _settings.AllowRemoteInput;
@@ -389,36 +397,55 @@ public partial class MainWindow : Window
                 return;
             }
             TxtScan.Text = "Buscando…";
-            var found = await TvDiscovery.ScanAsync(TimeSpan.FromSeconds(3));
+            var announced = await TvDiscovery.ScanAsync(TimeSpan.FromSeconds(3));
+            var known = _settings.KnownTvs;
+            var save = false;
 
-            // TVs added by hand are always listed; ask them for their name
-            foreach (var ip in _settings.ManualTvs)
+            // TVs added by hand that never answered yet: ask them for their id and name
+            foreach (var k in known.Where(k => k.Manual && k.Id == "" && announced.All(a => a.Address != k.Address)).ToList())
             {
-                if (found.Any(t => t.Address == ip))
-                {
-                    continue;
-                }
-                string name = ip;
                 try
                 {
-                    var info = await new ReceiverClient(ip).GetInfoAsync();
-                    if (!string.IsNullOrEmpty(info?.Name))
+                    var info = await new ReceiverClient(k.Address, k.Port).GetInfoAsync();
+                    if (info != null)
                     {
-                        name = info.Name;
+                        save |= TvMemory.Update(k, info.Id, info.Name, k.Address, k.Port);
+                        announced.Add(new TvEntry(info.Name, k.Address, k.Port, info.Id, true));
                     }
                 }
-                catch (Exception)
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
                 {
                     // Offline: still listed so the user sees it
                 }
-                found.Add(new TvEntry(name, ip, ReceiverClient.DefaultPort, null, true));
             }
 
-            _tvs = found.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            if (_selected != null)
+            // Known TVs that were not announced may have a new address: look for them by id.
+            // The whole network is searched at most every two minutes; their last address every time.
+            var missing = TvMemory.Missing(known, announced);
+            if (missing.Count > 0)
             {
-                _selected = _tvs.FirstOrDefault(t => t.Address == _selected.Address) ?? _selected;
+                var wholeNetwork = DateTime.UtcNow - _lastSubnetSearch > TimeSpan.FromMinutes(2);
+                if (wholeNetwork)
+                {
+                    _lastSubnetSearch = DateTime.UtcNow;
+                    TxtScan.Text = "Buscando TVs que cambiaron de dirección…";
+                }
+                var found = await TvLocator.FindAsync(missing, wholeNetwork ? NetInfo.Current().Ip : null);
+                foreach (var (id, (address, name)) in found)
+                {
+                    announced.Add(new TvEntry(name, address, ReceiverClient.DefaultPort, id, false));
+                }
             }
+
+            _tvs = TvMemory.Merge(known, announced, out var changed);
+            if (save || changed)
+            {
+                _settings.Save();
+            }
+            _selected = _selected == null
+                ? TvMemory.Preselect(_tvs)
+                : _tvs.FirstOrDefault(t => SameTv(t, _selected)) ?? _selected;
+            UpdateCastButton();
             TxtScan.Text = _tvs.Count == 0
                 ? "No se encontraron TVs. Si la TV muestra un código de sala, usa «Agregar TV»."
                 : $"{_tvs.Count} encontrada(s)";
@@ -438,9 +465,11 @@ public partial class MainWindow : Window
             var card = new ToggleButton
             {
                 Style = (Style)FindResource("TvCard"),
-                IsChecked = _selected?.Address == tv.Address,
+                IsChecked = _selected != null && SameTv(_selected, tv),
                 Tag = tv,
                 Content = BuildCardContent(tv),
+                Opacity = tv.Online ? 1 : 0.6,
+                ContextMenu = BuildCardMenu(tv),
             };
             card.Click += (_, _) =>
             {
@@ -498,18 +527,97 @@ public partial class MainWindow : Window
             MaxWidth = 160,
         });
         var detail = tv == null ? "Con su IP o código de sala"
-            : _casting?.Address == tv.Address ? "Transmitiendo" : tv.Address;
+            : _casting != null && SameTv(_casting, tv) ? "Transmitiendo"
+            : !tv.Online ? "No responde"
+            : tv.Paired ? "Emparejada · " + tv.Address
+            : tv.Address;
         panel.Children.Add(new TextBlock
         {
             Text = detail,
             FontSize = 12,
-            Foreground = _casting?.Address == tv?.Address && tv != null
+            Foreground = tv != null && _casting != null && SameTv(_casting, tv)
                 ? new SolidColorBrush(Color.FromRgb(0x3D, 0xDC, 0x84))
                 : (Brush)FindResource("TextSoft"),
             Margin = new Thickness(0, 4, 0, 0),
             TextAlignment = TextAlignment.Center,
         });
         return panel;
+    }
+
+    /// <summary>The same TV: same receiver id, or same address when one of them has no id yet.</summary>
+    private static bool SameTv(TvEntry a, TvEntry b) =>
+        !string.IsNullOrEmpty(a.Id) && !string.IsNullOrEmpty(b.Id) ? a.Id == b.Id : a.Address == b.Address;
+
+    private ContextMenu? BuildCardMenu(TvEntry tv)
+    {
+        var known = TvMemory.Find(_settings.KnownTvs, tv.Id, tv.Address);
+        if (known == null)
+        {
+            return null;
+        }
+        var menu = new ContextMenu();
+        var forget = new MenuItem { Header = "Olvidar esta TV" };
+        forget.Click += async (_, _) => await ForgetTvAsync(known);
+        menu.Items.Add(forget);
+        return menu;
+    }
+
+    /// <summary>
+    /// Removes a TV from this computer's list and unpairs it in Sunshine, so it asks for the PIN again.
+    /// </summary>
+    internal async Task<bool> ForgetTvAsync(KnownTv tv)
+    {
+        if (_casting != null && (_casting.Id == tv.Id && tv.Id != "" || _casting.Address == tv.Address))
+        {
+            MessageBox.Show(this, "Deja de transmitir a esta TV antes de olvidarla.", "Olvidar TV",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return false;
+        }
+        var name = string.IsNullOrEmpty(tv.Name) ? tv.Address : tv.Name;
+        var text = tv.Paired
+            ? $"¿Olvidar {name}? Saldrá de esta lista y la próxima vez que transmitas a ella tendrás que escribir el PIN de nuevo."
+            : $"¿Quitar {name} de esta lista?";
+        if (MessageBox.Show(this, text, "Olvidar TV", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            return false;
+        }
+        var note = "";
+        if (tv.Paired)
+        {
+            try
+            {
+                var removed = await _sunshine.UnpairTvAsync(tv.SunshineName, tv.Name);
+                if (removed == 0)
+                {
+                    note = "Sunshine no tenía esta TV en su lista de equipos emparejados.";
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                note = "No se pudo avisar a Sunshine, así que la TV podría conectarse sin PIN. " +
+                       "Vuelve a intentarlo cuando Sunshine esté listo.";
+            }
+        }
+        _settings.KnownTvs.Remove(tv);
+        _settings.Save();
+        if (_selected != null && (_selected.Id == tv.Id && tv.Id != "" || _selected.Address == tv.Address))
+        {
+            _selected = null;
+        }
+        if (note != "")
+        {
+            MessageBox.Show(this, note, "Olvidar TV", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        await ScanAsync();
+        RenderTvs();
+        UpdateCastButton();
+        return true;
+    }
+
+    private async void MenuKnownTvs_Click(object sender, RoutedEventArgs e)
+    {
+        new KnownTvsWindow(this, _settings.KnownTvs).ShowDialog();
+        await ScanAsync();
     }
 
     private static ControlTemplate BuildDashedCardTemplate()
@@ -549,11 +657,16 @@ public partial class MainWindow : Window
                                   "\n\nLa TV quedó en la lista; puedes volver a intentarlo cuando esté lista.",
                 "Agregar TV", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        if (!_settings.ManualTvs.Contains(ip))
+        var existing = _settings.KnownTvs.FirstOrDefault(k => k.Address == ip);
+        if (existing == null)
         {
-            _settings.ManualTvs.Add(ip);
-            _settings.Save();
+            _settings.KnownTvs.Add(new KnownTv { Address = ip, Name = ip, Manual = true });
         }
+        else
+        {
+            existing.Manual = true;
+        }
+        _settings.Save();
         await ScanAsync();
         _selected = _tvs.FirstOrDefault(t => t.Address == ip);
         RenderTvs();
@@ -639,6 +752,7 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException(body.Message ?? $"La TV respondió con error {(int)status}.");
             }
             _screenMode = "live";
+            _newPairingName = null;
 
             var pinDone = false;
             while (true)
@@ -657,12 +771,13 @@ public partial class MainWindow : Window
                 {
                     case "streaming":
                         _casting = tv;
+                        RememberCast(tv, info);
                         return;
                     case "idle":
                         throw new InvalidOperationException(info.LastError ?? "La TV no pudo conectarse.");
                     case "pairing" when !pinDone:
                         pinDone = true;
-                        await PairAsync(tv, info.Name, ct);
+                        await PairAsync(tv, info, ct);
                         break;
                     case "waiting_approval":
                         SetProgress("Esperando aprobación", $"Otro computador se está mostrando en {tv.Name}. " +
@@ -699,7 +814,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>First connection: the TV shows a PIN, the user types it here, and we hand it to Sunshine.</summary>
-    private async Task PairAsync(TvEntry tv, string tvName, CancellationToken ct)
+    private async Task PairAsync(TvEntry tv, ReceiverInfo info, CancellationToken ct)
     {
         SetProgress("Emparejando con " + tv.Name, "Mira el PIN que aparece en la TV");
         var pairing = await _sunshine.WaitForPairingRequestAsync(tv.Address, TimeSpan.FromSeconds(20), ct)
@@ -712,12 +827,31 @@ public partial class MainWindow : Window
             ?? throw new InvalidOperationException("Emparejamiento cancelado.");
 
         SetProgress("Emparejando con " + tv.Name, "Comprobando el PIN…");
-        if (!await _sunshine.SubmitPinAsync(pairing, pin, tvName, ct))
+        // The TV's id goes in the name so Sunshine can tell apart TVs with the same name
+        var pairingName = SunshineManager.PairingName(info.Name, info.Id);
+        if (!await _sunshine.SubmitPinAsync(pairing, pin, pairingName, ct))
         {
             // A wrong PIN ends this pairing attempt; the TV reports it and goes back to idle
             throw new InvalidOperationException("El PIN no coincide. Vuelve a presionar Transmitir e inténtalo otra vez.");
         }
+        _newPairingName = pairingName;
+        // If the TV had been paired before (and forgot this computer), drop its old entry
+        _ = _sunshine.RemoveOlderPairingsAsync(pairingName);
         SetProgress("Conectando con " + tv.Name, "Emparejado. Iniciando la transmisión…");
+    }
+
+    /// <summary>The TV is showing this computer: remember it as paired and as the last one used.</summary>
+    private void RememberCast(TvEntry tv, ReceiverInfo info)
+    {
+        var known = TvMemory.RecordCast(_settings.KnownTvs, tv, info.Id, info.Name, DateTime.Now);
+        if (_newPairingName != null)
+        {
+            known.SunshineName = _newPairingName;
+            _newPairingName = null;
+        }
+        _settings.Save();
+        _casting = tv with { Paired = true, LastUsed = known.LastUsed, Id = string.IsNullOrEmpty(info.Id) ? tv.Id : info.Id };
+        _tvs = TvMemory.Order(_tvs.Select(t => SameTv(t, tv) ? _casting : t));
     }
 
     private async void Stop_Click(object sender, RoutedEventArgs e)

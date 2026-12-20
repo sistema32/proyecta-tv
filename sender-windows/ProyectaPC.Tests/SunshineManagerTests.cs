@@ -93,3 +93,49 @@ public class SunshineManagerTests
         Assert.False(SunshineManager.IsTestedVersion(null));
     }
 }
+
+public class SunshineClientsTests
+{
+    private const string List = """
+        {"named_certs":[
+          {"name":"Sala 3 (5c59f0)","uuid":"u1","enabled":true},
+          {"name":"Sala 4","uuid":"u2","enabled":true},
+          {"name":"Sala 3 (5c59f0)","uuid":"u3","enabled":true},
+          {"name":"Sala 5","uuid":"u4"},{"name":"Sala 5","uuid":"u5"}
+        ],"status":true}
+        """;
+
+    [Fact]
+    public void PairingNameAddsTheId()
+    {
+        Assert.Equal("Sala 3 (5c59f0)", SunshineManager.PairingName(" Sala 3 ", "5c59f060-6a36"));
+        Assert.Equal("Proyecta TV", SunshineManager.PairingName("", null));
+        Assert.Equal(100, SunshineManager.PairingName(new string('x', 120), "abcdef").Length);
+    }
+
+    [Fact]
+    public void FindsTheTvsEntries()
+    {
+        var clients = SunshineManager.ParseClients(List);
+        Assert.Equal(5, clients.Count);
+        Assert.Equal(new[] { "u1", "u3" }, SunshineManager.ClientsOf(clients, "Sala 3 (5c59f0)", "Sala 3"));
+        // Paired before ids were added to the name: only when the plain name is unique
+        Assert.Equal(new[] { "u2" }, SunshineManager.ClientsOf(clients, "Sala 4 (aaaaaa)", "Sala 4"));
+        Assert.Empty(SunshineManager.ClientsOf(clients, null, "Sala 5"));
+        Assert.Empty(SunshineManager.ClientsOf(clients, null, "Otra"));
+    }
+
+    [Fact]
+    public void KeepsOnlyTheNewestPairing()
+    {
+        var clients = SunshineManager.ParseClients(List);
+        Assert.Equal(new[] { "u1" }, SunshineManager.OlderDuplicates(clients, "Sala 3 (5c59f0)"));
+        Assert.Empty(SunshineManager.OlderDuplicates(clients, "Sala 4"));
+    }
+
+    [Fact]
+    public void BadListIsEmpty()
+    {
+        Assert.Empty(SunshineManager.ParseClients("not json"));
+    }
+}

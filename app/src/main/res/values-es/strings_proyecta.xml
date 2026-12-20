@@ -46,6 +46,12 @@
     <string name="devices_empty">Todavía no se ha conectado ningún computador a esta TV.</string>
     <string name="devices_forget">¿Olvidar %1$s? La próxima vez tendrá que usar el PIN de nuevo.</string>
     <string name="devices_forget_button">Olvidar</string>
+    <string name="devices_paired">Emparejado</string>
+    <string name="devices_not_paired">Sin emparejar</string>
+    <string name="devices_last">última conexión %1$s</string>
+    <string name="devices_never">todavía no ha mostrado su pantalla</string>
+    <string name="devices_today">hoy %1$s</string>
+    <string name="devices_yesterday">ayer %1$s</string>
     <string name="receiver_hero_title">Escanea el código QR</string>
     <string name="receiver_hero_sub">Con la cámara del celular verás cómo conectar tu computador a «%1$s» y el PIN para emparejarlo.</string>
     <string name="status_offline">Sin conexión de red</string>

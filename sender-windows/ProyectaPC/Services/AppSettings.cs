@@ -14,7 +14,9 @@ public sealed class AppSettings
     public string? SunshineUser { get; set; }
     public string? SunshinePasswordProtected { get; set; }
     public bool AllowRemoteInput { get; set; }
+    /// <summary>Old list of TVs added by IP; moved into KnownTvs on load.</summary>
     public List<string> ManualTvs { get; set; } = new();
+    public List<KnownTv> KnownTvs { get; set; } = new();
     /// <summary>Where to look for new versions; null uses the project's GitHub releases.</summary>
     public string? UpdateUrl { get; set; }
     public DateTime? LastUpdateCheck { get; set; }

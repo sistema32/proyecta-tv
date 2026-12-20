@@ -121,7 +121,7 @@ public sealed class DiagnosticsWindow : DarkDialog
             ? "ninguna (red pública, firewall, o la red bloquea mDNS)"
             : string.Join(", ", found.Select(t => $"{t.Name} ({t.Address})")));
         var targets = found.Select(t => (t.Name, t.Address))
-            .Concat(_settings.ManualTvs.Select(ip => (Name: "TV agregada a mano", Address: ip)))
+            .Concat(_settings.KnownTvs.Select(k => (Name: (k.Paired ? "TV emparejada: " : "TV agregada a mano: ") + k.Name, k.Address)))
             .Concat(_extraTvs.Select(ip => (Name: "TV probada", Address: ip)))
             .DistinctBy(t => t.Address)
             .ToList();

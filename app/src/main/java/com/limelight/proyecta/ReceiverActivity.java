@@ -749,7 +749,10 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                     pc.serverCert, PlatformBinding.getCryptoProvider(this));
             String serverInfo = http.getServerInfo(true);
 
-            if (http.getPairState(serverInfo) != PairingManager.PairState.PAIRED) {
+            // A PC forgotten in "Equipos conectados" pairs again with a PIN, even though its
+            // Sunshine still knows this TV (Sunshine cannot be told to forget it from here)
+            boolean forgotten = receiverPrefs.getPcHistory().isForgotten(pc.uuid);
+            if (forgotten || http.getPairState(serverInfo) != PairingManager.PairState.PAIRED) {
                 String pin = PairingManager.generatePinString();
                 synchronized (stateLock) {
                     state = State.PAIRING;
@@ -794,6 +797,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             }
 
             final Intent intent = ServerHelper.createStartIntent(this, app, pc, managerBinder);
+            PcHistory history = receiverPrefs.getPcHistory();
+            history.recordConnection(pc.uuid, senderName, System.currentTimeMillis());
+            receiverPrefs.savePcHistory(history);
             synchronized (stateLock) {
                 state = State.STREAMING;
                 streamingHost = host;
@@ -1276,6 +1282,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         } finally {
             db.close();
         }
+        final PcHistory history = receiverPrefs.getPcHistory();
+        // Last connected first; PCs that never showed their screen at the end
+        java.util.Collections.sort(computers, (a, b) -> Long.compare(lastConnected(history, b), lastConnected(history, a)));
 
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle(R.string.devices_title)
@@ -1283,22 +1292,63 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         if (computers.isEmpty()) {
             builder.setMessage(R.string.devices_empty);
         } else {
-            String[] names = new String[computers.size()];
-            for (int i = 0; i < names.length; i++) {
-                ComputerDetails c = computers.get(i);
-                String address = c.manualAddress != null ? c.manualAddress.address
-                        : c.localAddress != null ? c.localAddress.address : "";
-                names[i] = address.isEmpty() ? c.name : c.name + "  (" + address + ")";
+            String[] rows = new String[computers.size()];
+            for (int i = 0; i < rows.length; i++) {
+                rows[i] = deviceRow(computers.get(i), history);
             }
-            builder.setItems(names, (dialog, which) -> confirmForget(computers.get(which)));
+            builder.setItems(rows, (dialog, which) -> confirmForget(computers.get(which), history));
         }
         builder.show();
     }
 
-    private void confirmForget(final ComputerDetails computer) {
+    private static long lastConnected(PcHistory history, ComputerDetails c) {
+        PcHistory.Entry e = history.get(c.uuid);
+        return e != null ? e.lastConnected : 0;
+    }
+
+    /** "AULA-PC (192.168.1.20)\nEmparejado · última conexión hoy 10:32" */
+    private String deviceRow(ComputerDetails c, PcHistory history) {
+        PcHistory.Entry e = history.get(c.uuid);
+        String name = e != null && !e.sender.isEmpty() ? e.sender : c.name;
+        String address = c.manualAddress != null ? c.manualAddress.address
+                : c.localAddress != null ? c.localAddress.address : "";
+        String title = address.isEmpty() ? name : name + "  (" + address + ")";
+        String status = getString(c.serverCert != null ? R.string.devices_paired : R.string.devices_not_paired);
+        String last = e != null && e.lastConnected > 0
+                ? getString(R.string.devices_last, friendlyTime(e.lastConnected))
+                : getString(R.string.devices_never);
+        return title + "\n" + status + " · " + last;
+    }
+
+    /** "hoy 10:32", "ayer 15:05" or the date. */
+    private String friendlyTime(long millis) {
+        java.util.Calendar then = java.util.Calendar.getInstance();
+        then.setTimeInMillis(millis);
+        java.util.Calendar today = java.util.Calendar.getInstance();
+        String time = android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(millis));
+        if (sameDay(then, today)) {
+            return getString(R.string.devices_today, time);
+        }
+        today.add(java.util.Calendar.DAY_OF_YEAR, -1);
+        if (sameDay(then, today)) {
+            return getString(R.string.devices_yesterday, time);
+        }
+        return android.text.format.DateFormat.getDateFormat(this).format(new java.util.Date(millis));
+    }
+
+    private static boolean sameDay(java.util.Calendar a, java.util.Calendar b) {
+        return a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR)
+                && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR);
+    }
+
+    private void confirmForget(final ComputerDetails computer, final PcHistory history) {
+        PcHistory.Entry e = history.get(computer.uuid);
+        String name = e != null && !e.sender.isEmpty() ? e.sender : computer.name;
         new AlertDialog.Builder(this)
-                .setMessage(getString(R.string.devices_forget, computer.name))
+                .setMessage(getString(R.string.devices_forget, name))
                 .setPositiveButton(R.string.devices_forget_button, (dialog, which) -> {
+                    history.forget(computer.uuid);
+                    receiverPrefs.savePcHistory(history);
                     if (managerBinder != null) {
                         managerBinder.removeComputer(computer);
                     } else {
@@ -1309,6 +1359,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                             db.close();
                         }
                     }
+                    DiagnosticsLog.event("Forgot PC " + name);
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
