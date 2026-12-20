@@ -46,6 +46,8 @@ public class ControlServer {
     private static final int SOCKET_TIMEOUT_MS = 5000;
     // Uploads can stall for a moment on busy Wi-Fi
     private static final int UPLOAD_TIMEOUT_MS = 30000;
+    /** How long a request for slide keys is held open when there are none. */
+    public static final int KEYS_WAIT_MS = 25000;
 
     public interface Handler {
         JSONObject onInfo(InetAddress sender);
@@ -66,6 +68,21 @@ public class ControlServer {
         }
 
         default Response onShowControl(InetAddress sender, JSONObject request) {
+            return Response.of(404, "error", "Not found");
+        }
+
+        /** Countdown and message on the TV. */
+        default Response onOverlay(InetAddress sender, JSONObject request) {
+            return Response.of(404, "error", "Not found");
+        }
+
+        /** The casting computer waits here, up to KEYS_WAIT_MS, for slide keys to press. */
+        default Response onKeysWait(InetAddress sender) {
+            return Response.of(404, "error", "Not found");
+        }
+
+        /** A phone sends a slide key for the casting computer. */
+        default Response onKeyPress(InetAddress sender, JSONObject request) {
             return Response.of(404, "error", "Not found");
         }
     }
@@ -283,12 +300,20 @@ public class ControlServer {
                 response = handler.onShow(sender, body);
             } else if (path.equals("/api/v1/show/control") && method.equals("POST")) {
                 response = handler.onShowControl(sender, body);
+            } else if (path.equals("/api/v1/overlay") && method.equals("POST")) {
+                response = handler.onOverlay(sender, body);
+            } else if (path.equals("/api/v1/keys") && method.equals("GET")) {
+                // Held open until a key arrives: the socket must outlive the wait
+                client.setSoTimeout(KEYS_WAIT_MS + SOCKET_TIMEOUT_MS);
+                response = handler.onKeysWait(sender);
+            } else if (path.equals("/api/v1/keys") && method.equals("POST")) {
+                response = handler.onKeyPress(sender, body);
             } else {
                 response = Response.of(404, "error", "Not found");
             }
             // Logged before answering, so the entry is there as soon as the sender has the reply.
             // The status page polls constantly; leave it out of the log
-            if (!path.equals("/api/v1/status")) {
+            if (!path.equals("/api/v1/status") && !(path.equals("/api/v1/keys") && method.equals("GET"))) {
                 DiagnosticsLog.request(sender.getHostAddress(), method, path, response.status);
             }
             writeResponse(out, response);

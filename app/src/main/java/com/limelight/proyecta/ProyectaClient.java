@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * What a phone says to a TV, over the control protocol in PROTOCOL.md: ask for its state and
- * send files to show. The same requests the Windows app makes (ReceiverClient.cs).
+ * send files to show, a timer or message, and slide keys. The same requests the Windows app makes (ReceiverClient.cs).
  * Blocking calls: run them off the main thread.
  */
 final class ProyectaClient {
@@ -129,6 +129,42 @@ final class ProyectaClient {
             throw new IllegalStateException(e);
         }
         return request("POST", "/api/v1/show/control", o, 4000, 8000);
+    }
+
+    /**
+     * Puts a countdown (seconds; 0 removes it; null keeps it) and/or a message ("" removes it;
+     * null keeps it) on the TV. The first time, someone accepts on the TV.
+     */
+    Answer overlay(String sender, String token, Integer timerSeconds, String message, int messageSeconds) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("sender", sender);
+            if (token != null && !token.isEmpty()) {
+                o.put("token", token);
+            }
+            if (timerSeconds != null) {
+                o.put("timer", timerSeconds);
+            }
+            if (message != null) {
+                o.put("message", message);
+                o.put("messageSeconds", messageSeconds);
+            }
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        return request("POST", "/api/v1/overlay", o, 5000, 75000);
+    }
+
+    /** Turns the slide of the computer casting to the TV (or of the files on the TV). */
+    Answer key(String token, String key) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("key", key);
+            o.put("token", token != null ? token : "");
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        return request("POST", "/api/v1/keys", o, 3000, 5000);
     }
 
     private Answer request(String method, String path, JSONObject body, int connectMs, int readMs) {

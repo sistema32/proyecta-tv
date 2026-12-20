@@ -268,4 +268,34 @@
         <item quantity="one">Choose the TV to show %d file</item>
         <item quantity="other">Choose the TV to show %d files</item>
     </plurals>
+    <string name="overlay_time_up">Time is up!</string>
+    <string name="overlay_ask_title">Show a timer or message?</string>
+    <string name="overlay_ask_message">%1$s wants to show a timer or a message on this TV.</string>
+    <string name="overlay_rejected">The TV did not accept the timer or message.</string>
+    <string name="overlay_needs_home">Open the Proyecta TV home screen on the TV to accept it.</string>
+    <string name="keys_needs_token">Show something on this TV once first, so it knows this device.</string>
+    <string name="keys_no_computer">No computer is casting with Proyecta on this TV right now.</string>
+    <string name="sender_section_class">In class</string>
+    <string name="sender_timer">Timer and message</string>
+    <string name="sender_timer_detail">A countdown or a note on the TV</string>
+    <string name="sender_timer_other">Other time…</string>
+    <string name="sender_timer_other_hint">Minutes, from 1 to 180.</string>
+    <string name="sender_timer_start">Start</string>
+    <string name="sender_timer_clear">Remove the timer</string>
+    <string name="sender_message_write">Write a message…</string>
+    <string name="sender_message_clear">Remove the message</string>
+    <string name="sender_message_example">Page 42, exercise 3</string>
+    <string name="sender_message_show">Show</string>
+    <string name="sender_accept_on_tv">Accept on the TV with the remote.</string>
+    <string name="sender_overlay_done">Done: it shows on the TV.</string>
+    <string name="sender_pc_slides">Computer slides</string>
+    <string name="sender_pc_slides_detail">Turn the slides of the computer that casts</string>
+    <string name="sender_pc_slides_hint">Works while a computer casts to this TV with Proyecta. The volume buttons turn the slides too.</string>
+    <string name="sender_pc_slides_first">First show something on this TV from this phone (a photo or a timer), so the TV knows it.</string>
+    <string name="sender_page_up">Page up</string>
+    <string name="sender_page_down">Page down</string>
+    <plurals name="sender_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
 </resources>

@@ -39,6 +39,7 @@ import java.util.List;
  * advance; Back ends the slideshow and deletes the files.
  */
 public class SlideshowActivity extends Activity {
+    private TvOverlay tvOverlay;
     public static final String ACTION_CONTROL = "org.proyectatv.receiver.SHOW_CONTROL";
     public static final String EXTRA_ACTION = "action";
     static final String EXTRA_PATHS = "paths";
@@ -140,6 +141,7 @@ public class SlideshowActivity extends Activity {
         lp.bottomMargin = 36;
         root.addView(caption, lp);
         setContentView(root);
+        tvOverlay = TvOverlay.attach(this);
 
         buildSlides();
         if (slides.isEmpty()) {
@@ -418,6 +420,9 @@ public class SlideshowActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (tvOverlay != null) {
+            tvOverlay.detach();
+        }
         handler.removeCallbacksAndMessages(null);
         try {
             unregisterReceiver(control);

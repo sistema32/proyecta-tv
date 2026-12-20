@@ -54,7 +54,7 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
     private static final int PERM_PHOTO = 11;
     private static final long POLL_MS = 1500;
 
-    private enum Screen { HOME, TV, SENDING, CONTROL }
+    private enum Screen { HOME, TV, SENDING, CONTROL, REMOTE }
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
@@ -142,6 +142,9 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
                 detailText.setText("guia-fracciones.pdf");
                 progress.setIndeterminate(false);
                 progress.setProgress(430);
+                break;
+            case "remote":
+                showRemote();
                 break;
             case "control":
                 showControl();
@@ -515,9 +518,167 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
                 ui.tile(getString(R.string.sender_photo), getString(R.string.sender_photo_detail_short),
                         R.drawable.proyecta_ic_camera, SenderUi.GREEN, v -> takePhoto())),
                 SenderUi.matchWidth(ui.dp(16)));
+        column.addView(ui.section(getString(R.string.sender_section_class)));
+        column.addView(ui.pair(
+                ui.tile(getString(R.string.sender_timer), getString(R.string.sender_timer_detail),
+                        R.drawable.proyecta_ic_timer, SenderUi.PURPLE, v -> overlayMenu()),
+                ui.tile(getString(R.string.sender_pc_slides), getString(R.string.sender_pc_slides_detail),
+                        R.drawable.proyecta_ic_slides, SenderUi.BLUE, v -> showRemote())),
+                SenderUi.matchWidth(ui.dp(16)));
         column.addView(ui.note(getString(R.string.sender_first_time_hint), R.drawable.proyecta_ic_tv),
                 SenderUi.matchWidth(0));
         scroll.scrollTo(0, 0);
+    }
+
+    // ---- Timer and message on the TV ----
+
+    private static final int[] TIMER_MINUTES = {1, 3, 5, 10, 15, 30};
+    /** A message from the phone stays on the TV this long. */
+    private static final int MESSAGE_SECONDS = 60;
+
+    private void overlayMenu() {
+        final int presets = TIMER_MINUTES.length;
+        String[] items = new String[presets + 4];
+        for (int i = 0; i < presets; i++) {
+            items[i] = getResources().getQuantityString(R.plurals.sender_minutes, TIMER_MINUTES[i], TIMER_MINUTES[i]);
+        }
+        items[presets] = getString(R.string.sender_timer_other);
+        items[presets + 1] = getString(R.string.sender_message_write);
+        items[presets + 2] = getString(R.string.sender_timer_clear);
+        items[presets + 3] = getString(R.string.sender_message_clear);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.sender_timer)
+                .setItems(items, (d, which) -> {
+                    if (which < presets) {
+                        sendOverlay(TIMER_MINUTES[which] * 60, null);
+                    } else if (which == presets) {
+                        askMinutes();
+                    } else if (which == presets + 1) {
+                        askMessage();
+                    } else if (which == presets + 2) {
+                        sendOverlay(0, null);
+                    } else {
+                        sendOverlay(null, "");
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void askMinutes() {
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setHint("20");
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.sender_timer_other)
+                .setMessage(R.string.sender_timer_other_hint)
+                .setView(input)
+                .setPositiveButton(R.string.sender_timer_start, (d, w) -> {
+                    int minutes;
+                    try {
+                        minutes = Integer.parseInt(input.getText().toString().trim());
+                    } catch (NumberFormatException e) {
+                        return;
+                    }
+                    if (minutes >= 1 && minutes <= OverlayState.MAX_TIMER_SECONDS / 60) {
+                        sendOverlay(minutes * 60, null);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void askMessage() {
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setFilters(new android.text.InputFilter[]{
+                new android.text.InputFilter.LengthFilter(OverlayState.MAX_MESSAGE_CHARS)});
+        input.setHint(R.string.sender_message_example);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.sender_message_write)
+                .setView(input)
+                .setPositiveButton(R.string.sender_message_show, (d, w) -> {
+                    String text = input.getText().toString().trim();
+                    if (!text.isEmpty()) {
+                        sendOverlay(null, text);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void sendOverlay(final Integer timerSeconds, final String text) {
+        final SenderTvs.Tv tv = selected;
+        if (tv == null) {
+            return;
+        }
+        if (tv.token.isEmpty()) {
+            Toast.makeText(this, R.string.sender_accept_on_tv, Toast.LENGTH_LONG).show();
+        }
+        final String token = tv.token;
+        final String name = prefs.getName();
+        work.execute(() -> {
+            ProyectaClient.Answer a = new ProyectaClient(tv.address, tv.port)
+                    .overlay(name, token, timerSeconds, text, MESSAGE_SECONDS);
+            main.post(() -> {
+                if (!a.ok()) {
+                    message(a.status == 403 ? getString(R.string.overlay_rejected) : explain(a));
+                    return;
+                }
+                String newToken = a.body.optString("token", "");
+                if (!newToken.isEmpty()) {
+                    tv.token = newToken;
+                }
+                tvs.used(tv, System.currentTimeMillis());
+                prefs.saveTvs(tvs);
+                Toast.makeText(this, R.string.sender_overlay_done, Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    // ---- The computer's slides ----
+
+    private void showRemote() {
+        screen = Screen.REMOTE;
+        main.removeCallbacks(poll);
+        column.removeAllViews();
+        column.addView(topBar(v -> showTv()), SenderUi.matchWidth(ui.dp(20)));
+        TextView title = ui.title(getString(R.string.sender_pc_slides));
+        title.setTextSize(24);
+        column.addView(title, SenderUi.matchWidth(ui.dp(4)));
+        TextView where = ui.text(selected.name.isEmpty() ? selected.address : selected.name, 15, SenderUi.SECONDARY);
+        column.addView(where, SenderUi.matchWidth(ui.dp(20)));
+
+        View prev = navButton("←", getString(R.string.sender_prev), SenderUi.SURFACE_2, v -> sendKey("left"));
+        View next = navButton("→", getString(R.string.sender_next), SenderUi.BLUE, v -> sendKey("right"));
+        column.addView(ui.pair(prev, next), SenderUi.matchWidth(ui.dp(12)));
+        TextView up = ui.button(getString(R.string.sender_page_up), SenderUi.VALUE, false, v -> sendKey("pageup"));
+        TextView down = ui.button(getString(R.string.sender_page_down), SenderUi.VALUE, false, v -> sendKey("pagedown"));
+        column.addView(ui.pair(up, down), SenderUi.matchWidth(ui.dp(20)));
+
+        column.addView(ui.note(getString(selected.token.isEmpty() ? R.string.sender_pc_slides_first
+                : R.string.sender_pc_slides_hint), R.drawable.proyecta_ic_slides), SenderUi.matchWidth(0));
+        next.requestFocus();
+        scroll.scrollTo(0, 0);
+    }
+
+    private void sendKey(final String key) {
+        final SenderTvs.Tv tv = selected;
+        if (tv == null) {
+            return;
+        }
+        final String token = tv.token;
+        work.execute(() -> {
+            ProyectaClient.Answer a = new ProyectaClient(tv.address, tv.port).key(token, key);
+            if (!a.ok()) {
+                main.post(() -> {
+                    if (screen == Screen.REMOTE) {
+                        Toast.makeText(this, a.status == 403 ? getString(R.string.sender_pc_slides_first)
+                                : explain(a), Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
     }
 
 
@@ -932,6 +1093,26 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (screen == Screen.REMOTE) {
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_VOLUME_UP:
+                case KeyEvent.KEYCODE_PAGE_DOWN:
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    if (event.getRepeatCount() == 0) {
+                        sendKey("right");
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_VOLUME_DOWN:
+                case KeyEvent.KEYCODE_PAGE_UP:
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    if (event.getRepeatCount() == 0) {
+                        sendKey("left");
+                    }
+                    return true;
+                default:
+                    break;
+            }
+        }
         if (screen == Screen.CONTROL) {
             // The volume buttons work as a presentation clicker
             switch (keyCode) {
@@ -968,6 +1149,9 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
                 return;
             case SENDING:
                 cancelSend();
+                return;
+            case REMOTE:
+                showTv();
                 return;
             case TV:
                 showHome();

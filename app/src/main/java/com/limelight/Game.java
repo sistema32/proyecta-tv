@@ -1365,6 +1365,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return false;
         }
 
+        // Proyecta: the remote's arrows turn the computer's slides
+        if (proyectaHooks != null && proyectaHooks.onKey(event)) {
+            return true;
+        }
+
         // Handle a synthetic back button event that some Android OS versions
         // create as a result of a right-click. This event WILL repeat if
         // the right mouse button is held down, so we ignore those.
@@ -1449,6 +1454,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;
+        }
+
+        // Proyecta: the remote's arrows turn the computer's slides
+        if (proyectaHooks != null && proyectaHooks.onKey(event)) {
+            return true;
         }
 
         // Handle a synthetic back button event that some Android OS versions

@@ -121,6 +121,29 @@ El computador envía los archivos a la TV y esta los muestra como presentación,
 
 Si un computador pide transmitir su pantalla, la presentación termina.
 
+## `POST /api/v1/overlay` (temporizador y aviso)
+
+Pone una cuenta regresiva y/o un aviso de una línea encima de lo que muestre la TV (inicio, pantalla de un PC o presentación).
+
+```json
+{"sender": "PC-SALA3", "token": "…", "timer": 300, "message": "Página 42, ejercicio 3", "messageSeconds": 60}
+```
+
+- `timer`: segundos (máximo 10800). `0` quita la cuenta regresiva; si no viene, no cambia.
+- `message`: hasta 140 caracteres en una línea. `""` lo quita; si no viene, no cambia.
+- `messageSeconds`: cuánto se ve el aviso (1 a 3600, por omisión 15).
+
+Al llegar a cero la TV muestra «¡Tiempo!» en rojo durante 15 segundos y suena una vez. En el último minuto el reloj se pone naranja.
+
+Lo pueden usar el computador que transmite, el que muestra archivos, o quien tenga un token de «Mostrar archivos». Si no, la TV pregunta en pantalla (solo con el inicio de Proyecta TV abierto) y entrega un `token` nuevo en la respuesta. Responde `200` con `{"state":"ok","timerLeft":…,"message":"…"}`; `/api/v1/info` también trae `overlay`.
+
+## Teclas de diapositivas
+
+Las flechas del control remoto (también Anterior/Siguiente, Avanzar/Retroceder y Canal +/−) llegan al computador que transmite como teclas: izquierda, derecha, arriba, abajo, Re Pág y Av Pág. Nada más se puede escribir así, aunque el control del PC desde la TV esté desactivado.
+
+- `GET /api/v1/keys`: el computador que transmite espera aquí hasta 25 segundos y recibe `{"keys":["right", …]}` (o vacío) y vuelve a pedir. Otros reciben `409`. Así el computador abre la conexión y no hay que abrir puertos en su firewall. La TV toma las flechas del control solo si ese computador pidió teclas en el último minuto.
+- `POST /api/v1/keys` con `{"key": "left" | "right" | "up" | "down" | "pageup" | "pagedown", "token": "…"}`: un celular pasa diapositivas. Necesita el token de «Mostrar archivos». Si la TV muestra archivos, la tecla pasa esa presentación; si no, va al computador que transmite (`409` si no hay ninguno escuchando).
+
 ## Código de sala
 
 La TV muestra un código de 4 caracteres (por ejemplo `26-TE`) que el computador convierte en la IP de la TV. Codifica las dos últimas partes de la IPv4 (16 bits) más 4 bits de verificación, en base 32 con el alfabeto `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`. El computador completa las dos primeras partes con las de su propia IP, así que sirve cuando ambos están en la misma red /16 o menor. Implementado en `RoomCode.java` y `RoomCode.cs`.
@@ -132,4 +155,5 @@ La TV muestra un código de 4 caracteres (por ejemplo `26-TE`) que el computador
 - El canal de control no está cifrado ni autenticado. Cualquier equipo de la red puede pedir que la TV muestre **su propia** pantalla (que antes debe emparejarse con el PIN), pero no puede hacer que muestre la de otro.
 - Poner en negro, congelar o detener solo lo puede hacer el computador que está transmitiendo.
 - Los ajustes solo cambian con el PIN de administrador o con aprobación en la propia TV.
+- El temporizador, el aviso y las teclas de diapositivas desde un celular usan el mismo token que «Mostrar archivos». Las teclas solo pueden ser flechas y Re Pág/Av Pág.
 - Mostrar archivos requiere aprobación en la TV la primera vez; después, el token que la TV entregó a ese computador. Solo se aceptan fotos, PDF y videos, y se guardan en la caché de la app hasta que termina la presentación.

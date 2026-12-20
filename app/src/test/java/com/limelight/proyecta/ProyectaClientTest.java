@@ -118,7 +118,38 @@ public class ProyectaClientTest {
             actions.add(request.optString("action"));
             return ControlServer.Response.of(200, "showing", null);
         }
+
+        @Override
+        public ControlServer.Response onOverlay(InetAddress sender, JSONObject request) {
+            try {
+                overlay.apply(OverlayState.Change.parse(request), 1000);
+            } catch (IllegalArgumentException e) {
+                return ControlServer.Response.of(400, "error", e.getMessage());
+            }
+            return new ControlServer.Response(200, overlay.toJson(1000));
+        }
+
+        @Override
+        public ControlServer.Response onKeysWait(InetAddress sender) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("keys", new org.json.JSONArray(SlideKeys.await(sender.getHostAddress(), 3000)));
+            } catch (InterruptedException | JSONException e) {
+                return ControlServer.Response.of(500, "error", null);
+            }
+            return new ControlServer.Response(200, o);
+        }
+
+        @Override
+        public ControlServer.Response onKeyPress(InetAddress sender, JSONObject request) {
+            if (!"key".equals(request.optString("token"))) {
+                return ControlServer.Response.of(403, "error", null);
+            }
+            return SlideKeys.push(request.optString("key")) ? ControlServer.Response.of(200, "sent", null)
+                    : ControlServer.Response.of(409, "idle", "No computer");
+        }
     };
+    private final OverlayState overlay = new OverlayState();
 
     @Before
     public void start() throws IOException {
@@ -130,6 +161,59 @@ public class ProyectaClientTest {
     @After
     public void stop() {
         server.stop();
+        SlideKeys.reset();
+    }
+
+    @Test
+    public void timerAndMessage() {
+        ProyectaClient.Answer a = client.overlay("Ana", "key", 300, "Página 42", 60);
+        assertEquals(200, a.status);
+        assertEquals(300, a.body.optInt("timerLeft"));
+        assertEquals("Página 42", a.body.optString("message"));
+        // Only the message is removed; the countdown stays
+        ProyectaClient.Answer b = client.overlay("Ana", "key", null, "", 60);
+        assertEquals(300, b.body.optInt("timerLeft"));
+        assertEquals("", b.body.optString("message"));
+        assertEquals(400, client.overlay("Ana", "key", 99999, null, 60).status);
+    }
+
+    @Test
+    public void slideKeysReachTheWaitingComputer() throws Exception {
+        // Nobody collects keys yet
+        assertEquals(409, client.key("key", "right").status);
+
+        final String[] got = new String[1];
+        Thread pc = new Thread(() -> {
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                        new java.net.URL("http://127.0.0.1:" + server.getPort() + "/api/v1/keys").openConnection();
+                c.setReadTimeout(10000);
+                try (InputStream in = c.getInputStream()) {
+                    got[0] = new JSONObject(new String(readAll(in), "UTF-8")).optJSONArray("keys").toString();
+                }
+            } catch (Exception e) {
+                got[0] = e.toString();
+            }
+        });
+        pc.start();
+        long until = System.currentTimeMillis() + 3000;
+        while (!SlideKeys.hasListener(null) && System.currentTimeMillis() < until) {
+            Thread.sleep(20);
+        }
+        assertEquals(403, client.key("other", "right").status);
+        assertEquals(200, client.key("key", "right").status);
+        pc.join(5000);
+        assertEquals("[\"right\"]", got[0]);
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        byte[] buf = new byte[1024];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            b.write(buf, 0, n);
+        }
+        return b.toByteArray();
     }
 
     @Test

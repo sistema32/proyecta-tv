@@ -107,6 +107,10 @@
                         <Button x:Name="BtnFiles" Style="{StaticResource PillButton}" Click="Files_Click" Margin="0,10,0,0"
                                 Padding="8,7" FontSize="13" Background="#2A3440" Content="Mostrar fotos, PDF o videos"
                                 ToolTip="También puedes arrastrar archivos a esta ventana" IsEnabled="False" />
+                        <!-- Countdown and a message for the room, on top of whatever the TV shows -->
+                        <Button x:Name="BtnOverlay" Style="{StaticResource PillButton}" Click="Overlay_Click" Margin="0,10,0,0"
+                                Padding="8,7" FontSize="13" Background="#2A3440" Content="Temporizador y aviso"
+                                ToolTip="Ctrl+Alt+T" IsEnabled="False" />
                         <Button x:Name="BtnStop" Style="{StaticResource PillButton}" Click="Stop_Click"
                                 Background="#E5484D" Visibility="Collapsed" Content="Detener" />
                         <!-- While casting: hide or freeze what the class sees (Ctrl+Alt+B / Ctrl+Alt+F) -->

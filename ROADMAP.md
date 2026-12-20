@@ -39,7 +39,9 @@ Estado actual (v0.4.0): **las fases 0 a 4 están implementadas**, además de emp
 | 9.2 Encontrar la TV | Hecho: lista de la red (mDNS), QR con la cámara y código de sala; las TVs usadas se recuerdan |
 | 9.3 Fotos, PDF y videos desde el celular | Hecho: galería, Archivos y «Compartir → Mostrar en una TV» |
 | 9.4 Cámara de documentos (foto) | Hecho: «Tomar una foto» la muestra al instante |
-| 9.5 Control remoto de la clase | Parcial: Anterior/Siguiente/Pausa/Terminar y botones de volumen para lo que envía el celular. Falta detener lo que muestra un PC y pasar diapositivas del PC (requiere 6.4 y decidir quién puede hacerlo) |
+| 9.5 Control remoto de la clase | Parcial: Anterior/Siguiente/Pausa/Terminar y botones de volumen para lo que envía el celular, y pasar diapositivas del PC (con 6.4). Falta detener lo que muestra un PC (decidir quién puede hacerlo) |
+| 6.3 Temporizador y avisos | Hecho: `POST /api/v1/overlay`, encima del inicio, la pantalla del PC y la presentación; desde el PC (botón y Ctrl+Alt+T) y el celular |
+| 6.4 Diapositivas con el control | Hecho: flechas y Re Pág/Av Pág del control llegan al PC con `GET /api/v1/keys` (espera) y SendInput; también desde el celular |
 | 9.8 Pruebas | Parcial: pruebas unitarias y envío celular→TV contra el servidor real de la TV; en el emulador, el punto de entrada y la pantalla del celular. Falta un emulador de celular que envíe al de TV |
 
 Las fases van en orden: cada una parte de lo aprendido en la anterior. Las estimaciones son de trabajo de desarrollo; no incluyen el tiempo de prueba en sala.

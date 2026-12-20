@@ -20,6 +20,8 @@
     <Compile Include="..\ProyectaPC\Services\TvMemory.cs" Link="Services\TvMemory.cs" />
     <Compile Include="..\ProyectaPC\Services\TvLocator.cs" Link="Services\TvLocator.cs" />
     <Compile Include="..\ProyectaPC\Services\ShowFiles.cs" Link="Services\ShowFiles.cs" />
+    <Compile Include="..\ProyectaPC\Services\SlideKeys.cs" Link="Services\SlideKeys.cs" />
+    <Compile Include="..\ProyectaPC\Services\OverlayLimits.cs" Link="Services\OverlayLimits.cs" />
     <None Include="..\..\tests\roomcode-vectors.txt" Link="roomcode-vectors.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

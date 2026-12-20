@@ -39,6 +39,7 @@ public partial class MainWindow : Window
     // Global shortcuts while casting: Ctrl+Alt+B (black) and Ctrl+Alt+F (freeze)
     private const int HotkeyBlack = 1;
     private const int HotkeyFreeze = 2;
+    private const int HotkeyOverlay = 3;
     private const uint ModAlt = 0x1, ModControl = 0x2, ModNoRepeat = 0x4000;
     private const int WmHotkey = 0x0312;
 
@@ -65,6 +66,7 @@ public partial class MainWindow : Window
             var handle = new WindowInteropHelper(this).Handle;
             RegisterHotKey(handle, HotkeyBlack, ModControl | ModAlt | ModNoRepeat, 0x42); // B
             RegisterHotKey(handle, HotkeyFreeze, ModControl | ModAlt | ModNoRepeat, 0x46); // F
+            RegisterHotKey(handle, HotkeyOverlay, ModControl | ModAlt | ModNoRepeat, 0x54); // T
             HwndSource.FromHwnd(handle)?.AddHook(WndProc);
         };
         Closed += (_, _) =>
@@ -72,6 +74,8 @@ public partial class MainWindow : Window
             var handle = new WindowInteropHelper(this).Handle;
             UnregisterHotKey(handle, HotkeyBlack);
             UnregisterHotKey(handle, HotkeyFreeze);
+            UnregisterHotKey(handle, HotkeyOverlay);
+            StopKeyListeners();
         };
 
         Loaded += async (_, _) =>
@@ -161,6 +165,26 @@ public partial class MainWindow : Window
 
     private void MenuConfigureTv_Click(object sender, RoutedEventArgs e) =>
         new ConfigureTvWindow(this, _selected).ShowDialog();
+
+    private void Overlay_Click(object sender, RoutedEventArgs e) => OpenOverlay();
+
+    /// <summary>The countdown and message window, for the TV this computer casts to, or the one chosen.</summary>
+    private void OpenOverlay()
+    {
+        var tv = _castingTo.FirstOrDefault() ?? _selected;
+        if (tv == null)
+        {
+            MessageBox.Show(this, "Elige primero la TV.", "Temporizador y aviso", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (OwnedWindows.OfType<OverlayWindow>().FirstOrDefault() is { } open)
+        {
+            open.Activate();
+            return;
+        }
+        // Not modal: the teacher keeps working while it is open
+        new OverlayWindow(this, tv, _settings).Show();
+    }
 
     private void MenuDiagnostics_Click(object sender, RoutedEventArgs e) =>
         new DiagnosticsWindow(this, _sunshine, _settings).ShowDialog();
@@ -253,7 +277,13 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WmHotkey && _castingTo.Count > 0)
+        if (msg == WmHotkey && wParam.ToInt32() == HotkeyOverlay)
+        {
+            OpenOverlay();
+            Activate();
+            handled = true;
+        }
+        else if (msg == WmHotkey && _castingTo.Count > 0)
         {
             var id = wParam.ToInt32();
             _ = ToggleScreenAsync(id == HotkeyBlack ? "black" : "freeze");
@@ -708,6 +738,7 @@ public partial class MainWindow : Window
     private void UpdateCastButton()
     {
         BtnFiles.IsEnabled = _selected != null && _selected.Online && !_busy;
+        BtnOverlay.IsEnabled = _selected != null && _selected.Online && !_busy;
         TxtCastButton.Text = "Transmitir";
         if (_castingTo.Count > 0)
         {
@@ -955,6 +986,52 @@ public partial class MainWindow : Window
         SetProgress("Conectando con " + tv.Name, "Emparejado. Iniciando la transmisión…");
     }
 
+    // ---- Slide keys from the TV remote (and phones) ----
+
+    private readonly Dictionary<string, CancellationTokenSource> _keyListeners = new();
+
+    /// <summary>Collects slide keys from every TV this computer casts to, and stops for the others.</summary>
+    private void SyncKeyListeners()
+    {
+        var wanted = _castingTo.Select(t => $"{t.Address}:{t.Port}").ToHashSet();
+        foreach (var key in _keyListeners.Keys.Where(k => !wanted.Contains(k)).ToList())
+        {
+            _keyListeners[key].Cancel();
+            _keyListeners.Remove(key);
+        }
+        foreach (var tv in _castingTo)
+        {
+            var key = $"{tv.Address}:{tv.Port}";
+            if (_keyListeners.ContainsKey(key))
+            {
+                continue;
+            }
+            var cts = new CancellationTokenSource();
+            _keyListeners[key] = cts;
+            var client = new ReceiverClient(tv.Address, tv.Port);
+            _ = Task.Run(async () =>
+            {
+                await SlideKeys.ListenAsync(client.WaitKeysAsync, SlideKeys.Press, cts.Token);
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (_keyListeners.TryGetValue(key, out var c) && c == cts)
+                    {
+                        _keyListeners.Remove(key);
+                    }
+                });
+            });
+        }
+    }
+
+    private void StopKeyListeners()
+    {
+        foreach (var cts in _keyListeners.Values)
+        {
+            cts.Cancel();
+        }
+        _keyListeners.Clear();
+    }
+
     /// <summary>The TV is showing this computer: remember it as paired and as the last one used.</summary>
     private void RememberCast(TvEntry tv, ReceiverInfo info)
     {
@@ -968,6 +1045,7 @@ public partial class MainWindow : Window
         var casting = tv with { Paired = true, LastUsed = known.LastUsed, Id = string.IsNullOrEmpty(info.Id) ? tv.Id : info.Id };
         _castingTo.RemoveAll(c => SameTv(c, tv));
         _castingTo.Add(casting);
+        SyncKeyListeners();
         _tvs = TvMemory.Order(_tvs.Select(t => SameTv(t, tv) ? casting : t));
         _selected = casting;
     }
@@ -994,6 +1072,7 @@ public partial class MainWindow : Window
             // The TV is gone; treat it as stopped
         }
         _castingTo.RemoveAll(c => SameTv(c, tv));
+        SyncKeyListeners();
         if (refresh)
         {
             RenderTvs();
@@ -1028,6 +1107,7 @@ public partial class MainWindow : Window
         }
         if (changed)
         {
+            SyncKeyListeners();
             RenderTvs();
             UpdateCastButton();
         }

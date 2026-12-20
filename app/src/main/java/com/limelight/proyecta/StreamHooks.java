@@ -53,6 +53,7 @@ public class StreamHooks {
     private final FrameLayout overlay;
     private final ImageView frozenFrame;
     private AlertDialog approvalDialog;
+    private final TvOverlay tvOverlay;
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
@@ -90,10 +91,32 @@ public class StreamHooks {
         filter.addAction(ACTION_SCREEN);
         filter.addAction(ACTION_ASK_TAKEOVER);
         register(activity, receiver, filter);
+        // Countdown and message, above the black / frozen picture
+        tvOverlay = TvOverlay.attach(activity);
+    }
+
+    /**
+     * Sends a TV remote's arrow and page keys to the computer as slide keys while
+     * Proyecta on that computer collects them. True when the key was taken.
+     */
+    public boolean onKey(android.view.KeyEvent event) {
+        String key = SlideKeys.keyFor(event.getKeyCode());
+        if (key == null || !SlideKeys.hasListener(null)) {
+            return false;
+        }
+        // Real keyboards already reach the computer when it allows input
+        if (event.getDevice() != null && event.getDevice().getKeyboardType() == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
+            return false;
+        }
+        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            SlideKeys.push(key);
+        }
+        return true;
     }
 
     public void release() {
         handler.removeCallbacksAndMessages(null);
+        tvOverlay.detach();
         if (approvalDialog != null && approvalDialog.isShowing()) {
             approvalDialog.dismiss();
         }

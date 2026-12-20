@@ -268,4 +268,34 @@
         <item quantity="one">Elige la TV para mostrar %d archivo</item>
         <item quantity="other">Elige la TV para mostrar %d archivos</item>
     </plurals>
+    <string name="overlay_time_up">¡Tiempo!</string>
+    <string name="overlay_ask_title">¿Mostrar un temporizador o aviso?</string>
+    <string name="overlay_ask_message">%1$s quiere mostrar un temporizador o un aviso en esta TV.</string>
+    <string name="overlay_rejected">La TV no aceptó el temporizador ni el aviso.</string>
+    <string name="overlay_needs_home">Abre la pantalla de inicio de Proyecta TV en la TV para aceptarlo.</string>
+    <string name="keys_needs_token">Muestra algo en esta TV una vez primero, para que conozca este equipo.</string>
+    <string name="keys_no_computer">Ahora no hay un computador transmitiendo con Proyecta a esta TV.</string>
+    <string name="sender_section_class">En clase</string>
+    <string name="sender_timer">Temporizador y aviso</string>
+    <string name="sender_timer_detail">Una cuenta regresiva o un aviso en la TV</string>
+    <string name="sender_timer_other">Otro tiempo…</string>
+    <string name="sender_timer_other_hint">Minutos, de 1 a 180.</string>
+    <string name="sender_timer_start">Iniciar</string>
+    <string name="sender_timer_clear">Quitar el temporizador</string>
+    <string name="sender_message_write">Escribir un aviso…</string>
+    <string name="sender_message_clear">Quitar el aviso</string>
+    <string name="sender_message_example">Página 42, ejercicio 3</string>
+    <string name="sender_message_show">Mostrar</string>
+    <string name="sender_accept_on_tv">Acepta en la TV con el control remoto.</string>
+    <string name="sender_overlay_done">Listo: ya se ve en la TV.</string>
+    <string name="sender_pc_slides">Diapositivas del PC</string>
+    <string name="sender_pc_slides_detail">Pasa las diapositivas del computador que transmite</string>
+    <string name="sender_pc_slides_hint">Funciona mientras un computador transmite a esta TV con Proyecta. Los botones de volumen también pasan las diapositivas.</string>
+    <string name="sender_pc_slides_first">Primero muestra algo en esta TV desde este celular (una foto o un temporizador), para que la TV lo conozca.</string>
+    <string name="sender_page_up">Re Pág</string>
+    <string name="sender_page_down">Av Pág</string>
+    <plurals name="sender_minutes">
+        <item quantity="one">%d minuto</item>
+        <item quantity="other">%d minutos</item>
+    </plurals>
 </resources>

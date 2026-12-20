@@ -139,6 +139,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private final Object stateLock = new Object();
     private State state = State.IDLE;
     private String streamingHost;
+    private TvOverlay tvOverlay;
     private String lastError;
     private String currentSender;
     private String currentPin;
@@ -208,6 +209,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         receiverPrefs.applyProductivityDefaultsOnce();
 
         bindHomeViews();
+        tvOverlay = TvOverlay.attach(this);
         orientation = getResources().getConfiguration().orientation;
         // Phones and tablets draw under the status and navigation bars (Android 15+); TVs have none
         SenderUi.fitSystemBars(findViewById(android.R.id.content));
@@ -326,6 +328,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             if (state == State.STREAMING) {
                 state = State.IDLE;
                 streamingHost = null;
+                SlideKeys.reset();
                 screenMode = StreamHooks.MODE_LIVE;
                 stateLock.notifyAll();
             }
@@ -366,6 +369,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
 
     @Override
     protected void onDestroy() {
+        if (tvOverlay != null) {
+            tvOverlay.detach();
+        }
         unregisterNetworkListener();
         try {
             unregisterReceiver(takeoverResultReceiver);
@@ -540,6 +546,114 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 .putExtra(SlideshowActivity.EXTRA_ACTION, action));
     }
 
+    // ---- Countdown, message and slide keys ----
+
+    /**
+     * Who may put a countdown or message on the TV: the computer casting or showing files,
+     * and anyone holding a token from an earlier accepted request. Anyone else is asked on
+     * screen first. Returns a new token to hand back, "" when none is needed, or null if
+     * refused (with the answer in refusal[0]).
+     */
+    private String allowOverlay(String host, JSONObject request, ControlServer.Response[] refusal) {
+        synchronized (stateLock) {
+            if (host.equals(streamingHost) || (SlideshowActivity.State.active && host.equals(SlideshowActivity.State.host))) {
+                return "";
+            }
+        }
+        if (receiverPrefs.showTokenSender(request.optString("token", "")) != null) {
+            return "";
+        }
+        String sender = OverlayState.Change.clean(request.optString("sender", ""));
+        if (sender.isEmpty()) {
+            sender = host;
+        } else if (sender.length() > 64) {
+            sender = sender.substring(0, 64);
+        }
+        synchronized (stateLock) {
+            if (!resumed) {
+                refusal[0] = ControlServer.Response.of(409, "busy", getString(R.string.overlay_needs_home));
+                return null;
+            }
+        }
+        if (!askOnScreen(getString(R.string.overlay_ask_title),
+                getString(R.string.overlay_ask_message, sender),
+                getString(R.string.show_accept), getString(R.string.show_reject))) {
+            refusal[0] = ControlServer.Response.of(403, "error", getString(R.string.overlay_rejected));
+            return null;
+        }
+        return receiverPrefs.issueShowToken(sender);
+    }
+
+    @Override
+    public ControlServer.Response onOverlay(InetAddress sender, JSONObject request) {
+        final OverlayState.Change change;
+        try {
+            change = OverlayState.Change.parse(request);
+        } catch (IllegalArgumentException e) {
+            return ControlServer.Response.of(400, "error", e.getMessage());
+        }
+        ControlServer.Response[] refusal = new ControlServer.Response[1];
+        String token = allowOverlay(sender.getHostAddress(), request, refusal);
+        if (token == null) {
+            return refusal[0];
+        }
+        TvOverlay.apply(change);
+        JSONObject o = TvOverlay.STATE.toJson(TvOverlay.now());
+        try {
+            o.put("state", "ok");
+            if (!token.isEmpty()) {
+                o.put("token", token);
+            }
+        } catch (JSONException ignored) {}
+        return new ControlServer.Response(200, o);
+    }
+
+    @Override
+    public ControlServer.Response onKeysWait(InetAddress sender) {
+        String host = sender.getHostAddress();
+        synchronized (stateLock) {
+            if (state != State.STREAMING || !host.equals(streamingHost)) {
+                return ControlServer.Response.of(409, "idle", "Only the computer casting to this TV gets its keys");
+            }
+        }
+        java.util.List<String> keys;
+        try {
+            keys = SlideKeys.await(host, ControlServer.KEYS_WAIT_MS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            keys = new java.util.ArrayList<>();
+        }
+        JSONObject o = new JSONObject();
+        try {
+            o.put("keys", new org.json.JSONArray(keys));
+        } catch (JSONException ignored) {}
+        return new ControlServer.Response(200, o);
+    }
+
+    @Override
+    public ControlServer.Response onKeyPress(InetAddress sender, JSONObject request) {
+        String key = request.optString("key", "");
+        if (!SlideKeys.isKey(key)) {
+            return ControlServer.Response.of(400, "error", "key must be left, right, up, down, pageup or pagedown");
+        }
+        if (receiverPrefs.showTokenSender(request.optString("token", "")) == null) {
+            return ControlServer.Response.of(403, "error", getString(R.string.keys_needs_token));
+        }
+        // Files on the TV: the key turns the page there
+        if (SlideshowActivity.State.active) {
+            if (key.equals("left") || key.equals("up") || key.equals("pageup")) {
+                sendSlideshowAction("prev");
+            } else {
+                sendSlideshowAction("next");
+            }
+            return ControlServer.Response.of(200, "sent", null);
+        }
+        if (!SlideKeys.push(key)) {
+            return ControlServer.Response.of(409, "idle", getString(R.string.keys_no_computer));
+        }
+        return ControlServer.Response.of(200, "sent", null);
+    }
+
     /** Ends the slideshow on screen, if any (for example when a computer starts casting). */
     private void stopSlideshow() {
         if (SlideshowActivity.State.active) {
@@ -585,6 +699,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                     }
                 }
             }
+            o.put("overlay", TvOverlay.STATE.toJson(TvOverlay.now()));
         } catch (JSONException ignored) {}
         return o;
     }
@@ -1135,6 +1250,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             if (state == State.STREAMING) {
                 state = State.IDLE;
                 streamingHost = null;
+                SlideKeys.reset();
                 screenMode = StreamHooks.MODE_LIVE;
             }
         }
@@ -1148,6 +1264,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             DiagnosticsLog.event(message);
             state = State.IDLE;
             streamingHost = null;
+            SlideKeys.reset();
             currentPin = null;
         }
         showStatus(getString(R.string.status_error), message, null, true);

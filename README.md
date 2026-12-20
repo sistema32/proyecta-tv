@@ -43,6 +43,8 @@ La misma APK sirve en celulares y tablets, pero ahí se usa para **mostrar algo 
 - También funciona con «Compartir → Mostrar en una TV» desde la galería, Drive o WhatsApp.
 - Las fotos se achican a 2560 px, se enderezan y se envían como JPEG. Así llegan rápido por el Wi-Fi del colegio, y las fotos HEIC también funcionan.
 - La presentación se controla desde el celular con Anterior, Siguiente, Pausa y Terminar. Los botones de volumen también pasan las diapositivas.
+- **Diapositivas del PC:** cuando un computador transmite a la TV con Proyecta, el celular pasa sus diapositivas (necesita haber mostrado algo en esa TV antes, para que la TV lo conozca).
+- **Temporizador y aviso** en la TV, igual que desde el PC.
 - La primera vez, alguien acepta en la TV con el control remoto. Después, el celular usa la clave que le dio la TV y no se vuelve a preguntar. Es el mismo protocolo que usa el PC para mostrar archivos.
 
 ## Diferencias con Moonlight
@@ -75,7 +77,9 @@ La misma APK sirve en celulares y tablets, pero ahí se usa para **mostrar algo 
 4. Desde la segunda vez no hay PIN: la TV queda **Emparejada**, aparece primero en la lista y ya viene elegida, así que basta con presionar **Transmitir**. Si la TV cambia de IP, el emisor la vuelve a encontrar por su identificador. En *Menú → TVs usadas y emparejadas* (o con clic derecho sobre una TV) se puede olvidar una TV; entonces Sunshine la desempareja y la próxima vez pide el PIN.
 5. **Varias TVs a la vez:** mientras transmites, elige otra TV en la lista y presiona **Mostrar también en…**. Pantalla negra y Congelar se aplican a todas; **Detener en todas** las libera, y con clic derecho sobre una TV se detiene solo esa. (Sunshine envía la misma pantalla a cada TV; con muchas TVs el computador y la red trabajan más.)
 6. **Mostrar fotos, PDF o videos** sin transmitir la pantalla: presiona **Mostrar fotos, PDF o videos** (o arrastra los archivos a la ventana). La primera vez alguien acepta en la TV con el control remoto. La TV los muestra como presentación —cada página de un PDF es una diapositiva— y se avanza con las flechas del control remoto, con los botones *Anterior / Pausa / Siguiente* del computador, con un presentador inalámbrico (Re Pág / Av Pág) o sola cada 5, 10 o 30 segundos. Al terminar, la TV borra los archivos.
-4. Mientras transmites: **Pantalla negra** (Ctrl+Alt+B) y **Congelar** (Ctrl+Alt+F); otra vez el mismo botón vuelve a la imagen en vivo.
+7. Mientras transmites: **Pantalla negra** (Ctrl+Alt+B) y **Congelar** (Ctrl+Alt+F); otra vez el mismo botón vuelve a la imagen en vivo.
+8. **Pasar diapositivas con el control de la TV:** mientras transmites, las flechas del control remoto (y Canal +/−) llegan al PC como flechas y Re Pág/Av Pág, así que avanzan PowerPoint o un PDF aunque el control del PC desde la TV esté desactivado. No se puede escribir nada más.
+9. **Temporizador y aviso** (Ctrl+Alt+T): una cuenta regresiva de 1 a 180 minutos o un aviso de una línea («Página 42, ejercicio 3») arriba en la TV, encima de lo que muestre. Al terminar el tiempo la TV muestra «¡Tiempo!» y suena una vez.
 
 Otras funciones de Proyecta PC:
 - Muestra el nombre de la red y avisa si Windows la trata como **pública** (bloquea la búsqueda de TVs), con un botón para cambiarla a privada.

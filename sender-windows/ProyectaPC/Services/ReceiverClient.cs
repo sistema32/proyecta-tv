@@ -22,6 +22,15 @@ public sealed class ReceiverInfo
     [JsonPropertyName("screen")] public string? Screen { get; set; }
     /// <summary>While the TV shows files: which slide, and whether it is this computer's slideshow.</summary>
     [JsonPropertyName("show")] public ShowInfo? Show { get; set; }
+    /// <summary>Countdown and message on the TV.</summary>
+    [JsonPropertyName("overlay")] public OverlayInfo? Overlay { get; set; }
+}
+
+public sealed class OverlayInfo
+{
+    /// <summary>Seconds left on the countdown; 0 with none.</summary>
+    [JsonPropertyName("timerLeft")] public int TimerLeft { get; set; }
+    [JsonPropertyName("message")] public string Message { get; set; } = "";
 }
 
 public sealed class ShowInfo
@@ -59,6 +68,12 @@ public sealed class ReceiverClient
     private static readonly HttpClient UploadHttp = new(new HttpClientHandler { UseProxy = false })
     {
         Timeout = Timeout.InfiniteTimeSpan,
+    };
+
+    // Waiting for slide keys holds the request open for up to 25 s
+    private static readonly HttpClient KeysHttp = new(new HttpClientHandler { UseProxy = false })
+    {
+        Timeout = TimeSpan.FromSeconds(40),
     };
 
     private readonly string _baseUrl;
@@ -161,6 +176,67 @@ public sealed class ReceiverClient
     {
         var resp = await Http.PostAsJsonAsync(_baseUrl + "/api/v1/show/control", new { session, action }, ct);
         return (resp.StatusCode, await ReadBody(resp, ct));
+    }
+
+    /// <summary>
+    /// Puts a countdown and/or a message on the TV. timerSeconds: 0 removes the countdown, null keeps
+    /// it. message: "" removes it, null keeps it. Allowed while this computer casts or shows files,
+    /// or with the token from an earlier show; otherwise the TV asks (up to a minute).
+    /// </summary>
+    public async Task<(HttpStatusCode Status, JsonObject Body)> SetOverlayAsync(string senderName, string? token,
+        int? timerSeconds, string? message, int messageSeconds = 15, CancellationToken ct = default)
+    {
+        var request = new JsonObject { ["sender"] = senderName };
+        if (!string.IsNullOrEmpty(token))
+        {
+            request["token"] = token;
+        }
+        if (timerSeconds is int t)
+        {
+            request["timer"] = t;
+        }
+        if (message != null)
+        {
+            request["message"] = message;
+            request["messageSeconds"] = messageSeconds;
+        }
+        using var content = new StringContent(request.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+        var resp = await SlowHttp.PostAsync(_baseUrl + "/api/v1/overlay", content, ct);
+        JsonObject body;
+        try
+        {
+            body = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)) as JsonObject ?? new JsonObject();
+        }
+        catch (JsonException)
+        {
+            body = new JsonObject { ["message"] = "Respuesta no válida de la TV" };
+        }
+        return (resp.StatusCode, body);
+    }
+
+    /// <summary>
+    /// Waits (up to about 25 s) for slide keys pressed on the TV remote or sent by a phone. Only the
+    /// computer casting to the TV gets them; others get 409. Returns the keys, possibly none.
+    /// </summary>
+    public async Task<(HttpStatusCode Status, IReadOnlyList<string> Keys)> WaitKeysAsync(CancellationToken ct = default)
+    {
+        var resp = await KeysHttp.GetAsync(_baseUrl + "/api/v1/keys", ct);
+        var keys = new List<string>();
+        if (resp.IsSuccessStatusCode)
+        {
+            try
+            {
+                if (JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)) is JsonObject o && o["keys"] is JsonArray a)
+                {
+                    keys.AddRange(a.Select(k => k?.GetValue<string>() ?? "").Where(k => k.Length > 0));
+                }
+            }
+            catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
+            {
+                // Nothing usable: no keys
+            }
+        }
+        return (resp.StatusCode, keys);
     }
 
     /// <summary>Streams a file and reports how much has been sent.</summary>

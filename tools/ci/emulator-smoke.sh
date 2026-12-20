@@ -92,6 +92,35 @@ PY
   adb shell input keyevent KEYCODE_DPAD_RIGHT
   sleep 2
   adb exec-out screencap -p > "$OUT/show-3-pdf-page2.png"
+  # Timer and message on top of the slideshow (the computer showing files may set them)
+  curl -sf --max-time 10 -X POST -H 'Content-Type: application/json' \
+    -d '{"sender":"CI","timer":125,"message":"Página 42, ejercicio 3","messageSeconds":60}' \
+    http://127.0.0.1:47900/api/v1/overlay > "$OUT/overlay.json" || fail "The TV did not accept a timer and message"
+  echo "overlay: $(cat "$OUT/overlay.json")"
+  sleep 2
+  adb exec-out screencap -p > "$OUT/overlay.png"
+  base64 -w 76 "$OUT/overlay.png" | sed 's/^/OVERLAY_PNG:/'
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info > "$OUT/info-overlay.json"
+  python3 - "$OUT/info-overlay.json" <<'PY' || fail "The TV does not report the timer and message"
+import json, sys
+o = json.load(open(sys.argv[1]))["overlay"]
+assert 100 < o["timerLeft"] <= 125 and o["message"] == "Página 42, ejercicio 3", o
+PY
+  # A phone's slide key turns the files on the TV
+  token=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("token", ""))' "$OUT/show.json")
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H 'Content-Type: application/json' \
+    -d '{"key":"left","token":"nope"}' http://127.0.0.1:47900/api/v1/keys)
+  [ "$code" = 403 ] || fail "A slide key without a token answered $code, expected 403"
+  curl -sf --max-time 5 -X POST -H 'Content-Type: application/json' -d "{\"key\":\"left\",\"token\":\"$token\"}" \
+    http://127.0.0.1:47900/api/v1/keys > /dev/null || fail "A slide key with the token was refused"
+  sleep 2
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"index":1' || fail "The slide key did not go back"
+  # Only the computer casting collects keys
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:47900/api/v1/keys)
+  [ "$code" = 409 ] || fail "Waiting for keys without casting answered $code, expected 409"
+  curl -sf --max-time 10 -X POST -H 'Content-Type: application/json' -d '{"sender":"CI","timer":0,"message":""}' \
+    http://127.0.0.1:47900/api/v1/overlay > /dev/null || fail "Removing the timer and message failed"
+  echo "Timer, message and slide keys passed"
   curl -sf --max-time 5 -X POST -H 'Content-Type: application/json' -d "{\"session\":\"$session\",\"action\":\"stop\"}" "$base/control" > /dev/null
   sleep 2
   if curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"show"'; then
@@ -117,7 +146,7 @@ adb exec-out screencap -p > "$OUT/sender-portrait.png"
 adb shell pidof "$PKG" > /dev/null || fail "The phone screen closed"
 base64 -w 76 "$OUT/sender-portrait.png" | sed 's/^/SENDER_PNG:/'
 # The other phone screens, with made-up data (debug builds only)
-for screen in tv sending control; do
+for screen in tv sending control remote; do
   adb shell am start -n "$PKG/com.limelight.proyecta.SenderActivity" -a android.intent.action.SEND -t image/png --es demo "$screen"
   sleep 3
   adb exec-out screencap -p > "$OUT/sender-$screen.png"
