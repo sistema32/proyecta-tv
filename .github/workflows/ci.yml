@@ -20,7 +20,8 @@ permissions:
   contents: read
 
 env:
-  # Builds are 0.2.0; a "v1.2.3" tag overrides this with 1.2.3 (see "Version from tag")
+  # Builds are 0.2.0; a "v1.2.3" tag or a "release/v1.2.3" branch overrides this with 1.2.3
+  # (see "Version from tag"). A release branch also publishes the GitHub release and creates the tag.
   PROYECTA_VERSION: '0.2.0'
 
 jobs:
@@ -35,8 +36,8 @@ jobs:
           submodules: recursive
 
       - name: Version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: echo "PROYECTA_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        if: (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v'))
+        run: echo "PROYECTA_VERSION=${GITHUB_REF_NAME#release/}" | sed 's/=v/=/' >> "$GITHUB_ENV"
 
       - name: Set up JDK
         uses: actions/setup-java@v6
@@ -76,7 +77,7 @@ jobs:
       # Signed release APK, only for version tags and only if the signing key is configured
       # (secrets PROYECTA_KEYSTORE_BASE64, PROYECTA_KEYSTORE_PASSWORD, PROYECTA_KEY_ALIAS, PROYECTA_KEY_PASSWORD).
       - name: Build signed release APK
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v'))
         env:
           KEYSTORE_BASE64: ${{ secrets.PROYECTA_KEYSTORE_BASE64 }}
           PROYECTA_KEYSTORE_PASSWORD: ${{ secrets.PROYECTA_KEYSTORE_PASSWORD }}
@@ -93,7 +94,7 @@ jobs:
           rm -f "$RUNNER_TEMP/proyecta.jks"
 
       - name: Upload release APK
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v'))
         uses: actions/upload-artifact@v7
         with:
           name: proyecta-tv-release-apk
@@ -169,9 +170,9 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v'))
         shell: bash
-        run: echo "PROYECTA_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        run: echo "PROYECTA_VERSION=${GITHUB_REF_NAME#release/}" | sed 's/=v/=/' >> "$GITHUB_ENV"
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v5
@@ -210,13 +211,16 @@ jobs:
 
   release:
     name: Publish release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v'))
     needs: [build, tests, windows-sender]
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
+      - name: Version from tag
+        run: echo "PROYECTA_VERSION=${GITHUB_REF_NAME#release/}" | sed 's/=v/=/' >> "$GITHUB_ENV"
+
       - name: Download builds
         uses: actions/download-artifact@v7
         with:
@@ -229,15 +233,16 @@ jobs:
           shopt -s nullglob
           files=(dist/proyecta-pc-installer/*.exe dist/proyecta-pc-windows/ProyectaPC.exe)
           release_apks=(dist/proyecta-tv-release-apk/*.apk)
-          notes="Proyecta ${GITHUB_REF_NAME}"
+          tag="v${PROYECTA_VERSION}"
+          notes="Proyecta ${tag}"
           if [ ${#release_apks[@]} -gt 0 ]; then
             files+=("${release_apks[@]}")
           else
             # No signing key yet: ship the debug APK and say so
-            for f in dist/proyecta-tv-debug-apk/*.apk; do cp "$f" "dist/ProyectaTV-${GITHUB_REF_NAME}-debug.apk"; done
+            for f in dist/proyecta-tv-debug-apk/*.apk; do cp "$f" "dist/ProyectaTV-${tag}-debug.apk"; done
             files+=(dist/ProyectaTV-*-debug.apk)
             notes="$notes
 
           Esta versión incluye el APK de depuración porque todavía no hay una clave de firma configurada."
           fi
-          gh release create "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --title "Proyecta ${GITHUB_REF_NAME}" --notes "$notes"
+          gh release create "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Proyecta ${tag}" --notes "$notes"
