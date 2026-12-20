@@ -44,4 +44,6 @@ app/.externalNativeBuild/
 .cxx/
 
 # Prebuilt dependencies
-libs/
+libs/sender-windows/**/bin/
+sender-windows/**/obj/
+__pycache__/

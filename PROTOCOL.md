@@ -25,7 +25,7 @@ Página HTML con instrucciones para conectarse. Es la que se abre al escanear el
 |---|---|
 | `idle` | Esperando. Si el último intento falló, viene `lastError`. |
 | `connecting` | Contactando al Sunshine del emisor. |
-| `pairing` | La TV muestra un PIN; el emisor debe entregarlo a Sunshine (`POST https://localhost:47990/api/pin`). |
+| `pairing` | La TV muestra un PIN. El emisor busca la solicitud pendiente de la TV en Sunshine (`GET https://localhost:47990/api/pin`) y la aprueba con el PIN (`POST /api/pin` con `pairing_id`, `pin` y `name`). |
 | `streaming` | Mostrando la pantalla de un emisor. |
 
 ## `POST /api/v1/cast`

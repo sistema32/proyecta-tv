@@ -1,8 +1,12 @@
-# Proyecta TV (receptor para Android TV)
+# Proyecta TV
 
 Proyecta TV muestra la pantalla de un computador en una TV con Android TV a través de la red local (Wi-Fi o cable). Está pensada para **productividad**: presentaciones, clases, reuniones y documentos. Para juegos, usa Moonlight.
 
-Este repositorio es el **receptor** que se instala en la TV. Se basa en [Moonlight para Android](https://github.com/moonlight-stream/moonlight-android) y usa [Sunshine](https://github.com/LizardByte/Sunshine) en el computador como motor de transmisión.
+El repositorio tiene dos partes:
+- **Proyecta TV** (`app/`): el receptor que se instala en la TV.
+- **Proyecta PC** (`sender-windows/`): la app de Windows que elige la TV y transmite.
+
+El receptor Se basa en [Moonlight para Android](https://github.com/moonlight-stream/moonlight-android) y usa [Sunshine](https://github.com/LizardByte/Sunshine) en el computador como motor de transmisión.
 
 > Estado: **prototipo (0.1)**. Falta probarlo en TVs reales.
 
@@ -48,7 +52,12 @@ El detalle del protocolo está en [PROTOCOL.md](PROTOCOL.md).
 1. Instala el APK (en GitHub: Actions → la última ejecución → artefacto `proyecta-tv-debug-apk`) con *Downloader* o `adb install`.
 2. Abre **Proyecta TV**. Verás su nombre y su dirección IP.
 
-**Transmitir (emisor de prueba, Python 3):**
+**Transmitir con Proyecta PC (Windows):**
+1. Descarga `ProyectaPC.exe` (en GitHub: Actions → la última ejecución → artefacto `proyecta-pc-windows`) y ábrelo.
+2. Si falta Sunshine, presiona **Instalar Sunshine**: la app descarga el instalador oficial y lo abre. Después presiona **Configurar** y acepta el permiso de administrador (solo una vez). La app crea un usuario propio para Sunshine, desactiva el control del PC desde la TV y deja la interfaz web de Sunshine accesible solo desde este computador.
+3. Elige la TV en la lista (o **Agregar TV por IP**) y presiona **Transmitir**. La primera vez, escribe el PIN que muestra la TV.
+
+**Transmitir con el emisor de prueba (Python 3, cualquier sistema):**
 
 ```bash
 python tools/proyecta_cast.py cast --tv 192.168.1.50
@@ -83,7 +92,7 @@ GitHub Actions compila el APK de depuración en cada push.
 
 ## Próximos pasos
 
-- App de bandeja para Windows (lista de TVs, Transmitir / Detener, PIN y configuración de Sunshine).
+- Proyecta PC: elegir qué monitor transmitir, ícono en la bandeja del sistema e instalador.
 - Funciones del emisor: transmitir una sola ventana, extender la pantalla y transmitir a varias TV a la vez.
 - Voltear la imagen en la TV y mostrar fotos o archivos enviados desde el celular.
 - Inicio automático al encender la TV (modo kiosco).

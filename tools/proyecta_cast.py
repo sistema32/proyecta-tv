@@ -47,30 +47,44 @@ def control(tv, method, path, body=None, port=CONTROL_PORT, timeout=5):
         return e.code, json.loads(e.read() or b"{}")
 
 
-def submit_pin_to_sunshine(pin, device_name):
+def _sunshine_opener():
     user = os.environ.get("SUNSHINE_USER") or input("Usuario de Sunshine: ")
     password = os.environ.get("SUNSHINE_PASS") or getpass.getpass("Contraseña de Sunshine: ")
     token = base64.b64encode(f"{user}:{password}".encode()).decode()
-    req = urllib.request.Request(
-        f"{SUNSHINE_API}/api/pin",
-        data=json.dumps({"pin": pin, "name": device_name}).encode(),
-        method="POST",
-        headers={"Content-Type": "application/json", "Authorization": f"Basic {token}"})
     # Sunshine uses a self-signed certificate; we only ever talk to localhost here.
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
+    return opener, {"Content-Type": "application/json", "Authorization": f"Basic {token}"}
+
+
+def submit_pin_to_sunshine(pin, device_name, tv_address):
+    """Recent Sunshine versions list pending pairings (GET /api/pin) and
+    approve one by id (POST /api/pin with pairing_id, pin and name)."""
+    opener, headers = _sunshine_opener()
     try:
-        with opener.open(req, timeout=10) as resp:
-            result = json.loads(resp.read() or b"{}")
-            return str(result.get("status", "")).lower() == "true" or result.get("status") is True
+        pairing_id = None
+        for _ in range(20):
+            req = urllib.request.Request(f"{SUNSHINE_API}/api/pin", headers=headers)
+            with opener.open(req, timeout=10) as resp:
+                pairings = json.loads(resp.read() or b"{}").get("pairings", [])
+            match = [p for p in pairings if p.get("address", "").replace("::ffff:", "") == tv_address]
+            if match or len(pairings) == 1:
+                pairing_id = (match or pairings)[0]["id"]
+                break
+            time.sleep(0.7)
+        if not pairing_id:
+            print("Sunshine no recibió la solicitud de emparejamiento de la TV.")
+            return False
+        req = urllib.request.Request(
+            f"{SUNSHINE_API}/api/pin", method="POST", headers=headers,
+            data=json.dumps({"pairing_id": pairing_id, "pin": pin, "name": device_name}).encode())
+        with opener.open(req, timeout=60) as resp:
+            return json.loads(resp.read() or b"{}").get("status") is True
     except urllib.error.HTTPError as e:
-        if e.code == 401:
-            print("Sunshine rechazó el usuario o la contraseña.")
-        else:
-            print(f"Sunshine respondió con error {e.code}.")
+        print("Sunshine rechazó el usuario o la contraseña." if e.code == 401 else f"Sunshine respondió con error {e.code}.")
         return False
     except urllib.error.URLError as e:
         print(f"No se pudo contactar a Sunshine en {SUNSHINE_API}: {e.reason}")
@@ -127,7 +141,7 @@ def cmd_cast(args):
         state = info.get("state")
         if state == "pairing" and not pin_sent:
             pin = input("La TV muestra un PIN. Escríbelo aquí: ").strip()
-            if submit_pin_to_sunshine(pin, info.get("name", "Proyecta TV")):
+            if submit_pin_to_sunshine(pin, info.get("name", "Proyecta TV"), args.tv):
                 print("PIN entregado a Sunshine. Emparejando...")
             pin_sent = True
         elif state == "streaming":

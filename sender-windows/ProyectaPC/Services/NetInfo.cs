@@ -1,0 +1,34 @@
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+
+namespace ProyectaPC.Services;
+
+/// <summary>Describes the active network for the status bar.</summary>
+public static class NetInfo
+{
+    public static (string Network, string Ip) Current()
+    {
+        try
+        {
+            var nic = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up
+                            && n.NetworkInterfaceType != NetworkInterfaceType.Loopback
+                            && n.NetworkInterfaceType != NetworkInterfaceType.Tunnel
+                            && n.GetIPProperties().GatewayAddresses.Count > 0)
+                .OrderBy(n => n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? 0 : 1)
+                .FirstOrDefault();
+            if (nic == null)
+            {
+                return ("Sin red", "-");
+            }
+            var ip = nic.GetIPProperties().UnicastAddresses
+                .FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork)?.Address.ToString() ?? "-";
+            var kind = nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? "Wi-Fi" : "Cable";
+            return ($"{kind} ({nic.Name})", ip);
+        }
+        catch (Exception)
+        {
+            return ("Desconocida", "-");
+        }
+    }
+}
