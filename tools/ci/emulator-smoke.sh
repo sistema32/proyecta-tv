@@ -94,6 +94,20 @@ PY
   echo "Slideshow passed"
 fi
 
+# Portrait (phones, tablets, vertical screens): the home screen switches layout without
+# restarting, and the control server keeps answering
+adb shell wm size 1080x1920
+sleep 6
+adb exec-out screencap -p > "$OUT/home-portrait.png"
+curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info > /dev/null || fail "Control server stopped after turning to portrait"
+adb shell pidof "$PKG" > /dev/null || fail "The app closed after turning to portrait"
+# Artifacts cannot always be downloaded: the screenshot also goes to the log
+base64 -w 76 "$OUT/home-portrait.png" | sed 's/^/PORTRAIT_PNG:/'
+adb shell wm size reset
+sleep 4
+curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info > /dev/null || fail "Control server stopped after turning back to landscape"
+echo "Portrait passed"
+
 # A cast request to a PC that is not there must end in an error screen, not a crash
 curl -s --max-time 10 -X POST -H 'Content-Type: application/json' \
   -d '{"sender":"CI","port":47989}' http://127.0.0.1:47900/api/v1/cast > "$OUT/cast.json" || true

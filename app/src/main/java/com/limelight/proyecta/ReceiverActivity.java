@@ -109,6 +109,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private TextView roomCodeView;
     private String roomCode;
     private SettingsPanel settingsPanel;
+    /** Orientation the home screen was laid out for. */
+    private int orientation;
     private FrameLayout screensaver;
     private LinearLayout screensaverCard;
     private TextView screensaverName;
@@ -205,38 +207,14 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         receiverPrefs = new ReceiverPrefs(this);
         receiverPrefs.applyProductivityDefaultsOnce();
 
-        nameView = findViewById(R.id.receiver_name);
-        addressView = findViewById(R.id.receiver_address);
-        statusView = findViewById(R.id.receiver_status);
-        pinView = findViewById(R.id.receiver_pin);
-        statusTitleView = findViewById(R.id.receiver_status_title);
-        ipPortView = findViewById(R.id.receiver_ip_port);
-        networkIcon = findViewById(R.id.receiver_network_icon);
-        heroSubView = findViewById(R.id.receiver_hero_sub);
-        qrFrame = findViewById(R.id.receiver_qr_frame);
-        qrView = findViewById(R.id.receiver_qr);
-        roomCodeView = findViewById(R.id.receiver_room_code);
+        bindHomeViews();
+        orientation = getResources().getConfiguration().orientation;
         // The settings page goes under the screen saver, which must cover everything
         settingsPanel = new SettingsPanel(this);
         addContentView(settingsPanel, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         buildScreensaver();
-        ((TextView) findViewById(R.id.receiver_version)).setText("v" + BuildConfig.VERSION_NAME);
-
         View castTile = findViewById(R.id.tile_cast);
-        // Without a network, the main tile takes the user straight to the network settings
-        setupTile(castTile, v -> {
-            if (currentIp == null) {
-                openNetworkSettings();
-            } else {
-                showCastHelpDialog();
-            }
-        });
-        // With an administrator PIN, everything but casting asks for it first
-        setupTile(findViewById(R.id.tile_devices), v -> requireAdmin(this::showDevicesDialog));
-        setupTile(findViewById(R.id.tile_quality), v -> requireAdmin(this::showQualityDialog));
-        setupTile(findViewById(R.id.tile_rename), v -> requireAdmin(this::showRenameDialog));
-        setupTile(findViewById(R.id.tile_settings), v -> requireAdmin(this::showSettingsDialog));
 
         bindService(new Intent(this, ComputerManagerService.class), serviceConnection,
                 BIND_AUTO_CREATE);
@@ -258,6 +236,78 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         registerNetworkListener();
         StreamHooks.register(this, takeoverResultReceiver, new IntentFilter(StreamHooks.ACTION_TAKEOVER_RESULT));
         maybeAskLocationPermission();
+    }
+
+    /** Finds the home screen views and wires the tiles. Called again after a rotation. */
+    private void bindHomeViews() {
+        nameView = findViewById(R.id.receiver_name);
+        addressView = findViewById(R.id.receiver_address);
+        statusView = findViewById(R.id.receiver_status);
+        pinView = findViewById(R.id.receiver_pin);
+        statusTitleView = findViewById(R.id.receiver_status_title);
+        ipPortView = findViewById(R.id.receiver_ip_port);
+        networkIcon = findViewById(R.id.receiver_network_icon);
+        heroSubView = findViewById(R.id.receiver_hero_sub);
+        qrFrame = findViewById(R.id.receiver_qr_frame);
+        qrView = findViewById(R.id.receiver_qr);
+        roomCodeView = findViewById(R.id.receiver_room_code);
+        ((TextView) findViewById(R.id.receiver_version)).setText("v" + BuildConfig.VERSION_NAME);
+
+        // Without a network, the main tile takes the user straight to the network settings
+        setupTile(findViewById(R.id.tile_cast), v -> {
+            if (currentIp == null) {
+                openNetworkSettings();
+            } else {
+                showCastHelpDialog();
+            }
+        });
+        // With an administrator PIN, everything but casting asks for it first
+        setupTile(findViewById(R.id.tile_devices), v -> requireAdmin(this::showDevicesDialog));
+        setupTile(findViewById(R.id.tile_quality), v -> requireAdmin(this::showQualityDialog));
+        setupTile(findViewById(R.id.tile_rename), v -> requireAdmin(this::showRenameDialog));
+        setupTile(findViewById(R.id.tile_settings), v -> requireAdmin(this::showSettingsDialog));
+    }
+
+    /**
+     * The activity handles rotation itself (the control server must keep running), so the
+     * portrait or landscape home screen is swapped in here. What the old screen showed (status,
+     * PIN, QR, network) is copied over view by view; the settings page and the screen saver,
+     * which sit above it, stay as they are.
+     */
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (newConfig.orientation == orientation) {
+            return;
+        }
+        orientation = newConfig.orientation;
+        ViewGroup content = findViewById(android.R.id.content);
+        View old = content.getChildAt(0);
+        View focused = getCurrentFocus();
+        int focusedId = focused != null && old instanceof ViewGroup && isDescendant((ViewGroup) old, focused)
+                ? focused.getId() : View.NO_ID;
+        View fresh = getLayoutInflater().inflate(R.layout.activity_receiver, content, false);
+        if (old instanceof ViewGroup && fresh instanceof ViewGroup) {
+            HomeState.copy((ViewGroup) old, (ViewGroup) fresh);
+        }
+        content.removeViewAt(0);
+        content.addView(fresh, 0);
+        bindHomeViews();
+        if (focusedId != View.NO_ID) {
+            View target = fresh.findViewById(focusedId);
+            if (target != null) {
+                target.requestFocus();
+            }
+        }
+    }
+
+    private static boolean isDescendant(ViewGroup root, View view) {
+        for (android.view.ViewParent p = view.getParent(); p != null; p = p.getParent()) {
+            if (p == root) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
