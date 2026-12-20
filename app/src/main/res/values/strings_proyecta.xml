@@ -18,7 +18,6 @@
     <string name="receiver_rename">Rename</string>
     <string name="receiver_rename_title">Name of this TV</string>
     <string name="receiver_settings">Settings</string>
-    <string name="receiver_advanced">Advanced mode</string>
 
     <string name="settings_title">Settings</string>
     <string name="settings_quality">Picture quality: %1$s</string>
@@ -27,7 +26,6 @@
     <string name="image_fit">Fit (keeps its shape)</string>
     <string name="image_fill">Fill the screen</string>
     <string name="settings_takeover">Another computer wants to cast: %1$s</string>
-    <string name="settings_image_advanced">Advanced picture settings</string>
     <string name="quality_sharp">Sharp text (presentations, documents)</string>
     <string name="quality_smooth">Smooth video</string>
     <string name="quality_slow_network">Slow network</string>
@@ -157,4 +155,30 @@
     <string name="show_paused">paused</string>
     <string name="show_cannot_open">%1$s could not be opened.</string>
     <string name="show_cannot_play">%1$s cannot be played on this TV.</string>
+    <string name="settings_back_hint">Press Back to return to the home screen</string>
+    <string name="section_picture">Picture and sound</string>
+    <string name="section_casting">Casting</string>
+    <string name="section_this_tv">This TV</string>
+    <string name="section_security">Security</string>
+    <string name="section_info">Information</string>
+    <string name="pref_quality_hint">Pick what you show most often</string>
+    <string name="quality_sharp_short">Sharp text</string>
+    <string name="quality_smooth_short">Smooth video</string>
+    <string name="quality_slow_network_short">Slow network</string>
+    <string name="pref_image">Picture shape</string>
+    <string name="pref_image_hint">Fit keeps the shape; Fill uses the whole screen</string>
+    <string name="image_fit_short">Fit</string>
+    <string name="image_fill_short">Fill</string>
+    <string name="pref_audio">Sound</string>
+    <string name="pref_devices_hint">Computers that can show their screen here</string>
+    <string name="pref_name">TV name</string>
+    <string name="pref_autostart_hint">Shows the code as soon as the TV turns on</string>
+    <string name="pref_screensaver">Screen saver</string>
+    <string name="pref_screensaver_hint">Dims the screen after 10 minutes without use</string>
+    <string name="pref_admin_pin">Administrator PIN</string>
+    <string name="pref_admin_pin_hint">Asks for a PIN before changing settings</string>
+    <string name="pref_diagnostics_hint">Network, connection and recent events</string>
+    <string name="about_title">About Proyecta TV</string>
+    <string name="about_message">Proyecta TV %1$s\n\nShows a computer screen on this TV over Wi-Fi.\n\nFree software under the GPL-3.0 license, built on the Moonlight and Sunshine projects.</string>
+    <string name="pref_takeover">When another computer wants to cast</string>
 </resources>

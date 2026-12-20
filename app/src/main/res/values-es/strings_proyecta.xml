@@ -18,7 +18,6 @@
     <string name="receiver_rename">Cambiar nombre</string>
     <string name="receiver_rename_title">Nombre de esta TV</string>
     <string name="receiver_settings">Ajustes</string>
-    <string name="receiver_advanced">Modo avanzado</string>
 
     <string name="settings_title">Ajustes</string>
     <string name="settings_quality">Calidad de imagen: %1$s</string>
@@ -27,7 +26,6 @@
     <string name="image_fit">Ajustar (mantiene la forma)</string>
     <string name="image_fill">Llenar la pantalla</string>
     <string name="settings_takeover">Otro computador quiere transmitir: %1$s</string>
-    <string name="settings_image_advanced">Ajustes avanzados de imagen</string>
     <string name="quality_sharp">Texto nítido (presentaciones, documentos)</string>
     <string name="quality_smooth">Video fluido</string>
     <string name="quality_slow_network">Red lenta</string>
@@ -157,4 +155,30 @@
     <string name="show_paused">en pausa</string>
     <string name="show_cannot_open">No se pudo abrir %1$s.</string>
     <string name="show_cannot_play">Esta TV no puede reproducir %1$s.</string>
+    <string name="settings_back_hint">Pulsa Atrás para volver al inicio</string>
+    <string name="section_picture">Imagen y sonido</string>
+    <string name="section_casting">Transmisión</string>
+    <string name="section_this_tv">Esta TV</string>
+    <string name="section_security">Seguridad</string>
+    <string name="section_info">Información</string>
+    <string name="pref_quality_hint">Elige según lo que muestras más seguido</string>
+    <string name="quality_sharp_short">Texto nítido</string>
+    <string name="quality_smooth_short">Video fluido</string>
+    <string name="quality_slow_network_short">Red lenta</string>
+    <string name="pref_image">Forma de la imagen</string>
+    <string name="pref_image_hint">Ajustar mantiene la forma; Llenar ocupa toda la pantalla</string>
+    <string name="image_fit_short">Ajustar</string>
+    <string name="image_fill_short">Llenar</string>
+    <string name="pref_audio">Sonido</string>
+    <string name="pref_devices_hint">Computadores que pueden mostrar su pantalla aquí</string>
+    <string name="pref_name">Nombre de la TV</string>
+    <string name="pref_autostart_hint">Muestra el código apenas se enciende la TV</string>
+    <string name="pref_screensaver">Protector de pantalla</string>
+    <string name="pref_screensaver_hint">Oscurece la pantalla tras 10 minutos sin uso</string>
+    <string name="pref_admin_pin">PIN de administrador</string>
+    <string name="pref_admin_pin_hint">Pide un PIN antes de cambiar los ajustes</string>
+    <string name="pref_diagnostics_hint">Red, conexión y eventos recientes</string>
+    <string name="about_title">Acerca de Proyecta TV</string>
+    <string name="about_message">Proyecta TV %1$s\n\nMuestra la pantalla de un computador en esta TV por Wi-Fi.\n\nSoftware libre con licencia GPL-3.0, construido sobre los proyectos Moonlight y Sunshine.</string>
+    <string name="pref_takeover">Si otro computador quiere transmitir</string>
 </resources>

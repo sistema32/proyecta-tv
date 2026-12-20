@@ -36,7 +36,6 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import com.limelight.LimeLog;
-import com.limelight.PcView;
 import com.limelight.R;
 import com.limelight.BuildConfig;
 import com.limelight.binding.PlatformBinding;
@@ -46,7 +45,6 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
-import com.limelight.preferences.StreamSettings;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.UiHelper;
 
@@ -110,6 +108,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private TextView heroSubView;
     private TextView roomCodeView;
     private String roomCode;
+    private SettingsPanel settingsPanel;
     private FrameLayout screensaver;
     private LinearLayout screensaverCard;
     private TextView screensaverName;
@@ -217,6 +216,10 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         qrFrame = findViewById(R.id.receiver_qr_frame);
         qrView = findViewById(R.id.receiver_qr);
         roomCodeView = findViewById(R.id.receiver_room_code);
+        // The settings page goes under the screen saver, which must cover everything
+        settingsPanel = new SettingsPanel(this);
+        addContentView(settingsPanel, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         buildScreensaver();
         ((TextView) findViewById(R.id.receiver_version)).setText("v" + BuildConfig.VERSION_NAME);
 
@@ -263,6 +266,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         resumed = true;
         refreshAddress();
         resetScreensaverTimer();
+        // Back from Android's permission screen, for example
+        refreshSettings();
 
         // Coming back to the foreground while "streaming" means the stream ended
         synchronized (stateLock) {
@@ -297,6 +302,13 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             return true;
         }
         resetScreensaverTimer();
+        // Back closes the settings page and returns to the home screen
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && settingsPanel != null && settingsPanel.isOpen()) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                settingsPanel.close();
+            }
+            return true;
+        }
         return super.dispatchKeyEvent(event);
     }
 
@@ -449,6 +461,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             runOnUiThread(() -> {
                 stopSlideshow();
                 hideScreensaver();
+                closeSettings();
                 startActivity(intent);
             });
             DiagnosticsLog.event("Slideshow from " + s.request.sender + ": " + n + " file(s)");
@@ -989,6 +1002,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 @Override
                 public void run() {
                     pinView.setVisibility(View.GONE);
+                    closeSettings();
                     startActivity(intent);
                 }
             });
@@ -1339,66 +1353,98 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
+                .setOnDismissListener(d -> refreshSettings())
                 .show();
     }
 
+    /** Opens the settings page, or redraws it with current values if it is already open. */
     private void showSettingsDialog() {
+        if (settingsPanel.isOpen()) {
+            settingsPanel.refresh();
+        } else {
+            settingsPanel.open(this::fillSettings, findViewById(R.id.tile_settings));
+        }
+    }
+
+    /** A computer took the screen: once it is done, the TV shows the home screen again. */
+    private void closeSettings() {
+        if (settingsPanel != null && settingsPanel.isOpen()) {
+            settingsPanel.close();
+        }
+    }
+
+    /** Called from dialogs opened from the home screen too: only redraws an open page. */
+    private void refreshSettings() {
+        if (settingsPanel != null) {
+            settingsPanel.refresh();
+        }
+    }
+
+    private void fillSettings(SettingsPanel p) {
         ReceiverPrefs.Quality q = receiverPrefs.getQuality();
-        String qualityLabel = getString(q == ReceiverPrefs.Quality.SMOOTH ? R.string.quality_smooth
-                : q == ReceiverPrefs.Quality.SLOW_NETWORK ? R.string.quality_slow_network
-                : R.string.quality_sharp);
-        String[] items = {
-                getString(R.string.settings_quality, qualityLabel),
-                getString(R.string.settings_audio, getString(receiverPrefs.isAudioOnTv() ? R.string.audio_tv : R.string.audio_pc)),
-                getString(R.string.settings_image, getString(receiverPrefs.isFillScreen() ? R.string.image_fill : R.string.image_fit)),
-                getString(R.string.settings_takeover, takeoverLabel(receiverPrefs.getTakeoverPolicy())),
-                getString(R.string.settings_autostart, autostartLabel()),
-                getString(R.string.settings_screensaver, getString(receiverPrefs.isScreensaverEnabled() ? R.string.value_on : R.string.value_off)),
-                getString(R.string.settings_admin_pin, getString(receiverPrefs.hasAdminPin() ? R.string.value_on : R.string.value_off)),
-                getString(R.string.settings_diagnostics),
-                getString(R.string.settings_image_advanced),
-                getString(R.string.receiver_advanced),
-        };
+        String quality = getString(q == ReceiverPrefs.Quality.SMOOTH ? R.string.quality_smooth_short
+                : q == ReceiverPrefs.Quality.SLOW_NETWORK ? R.string.quality_slow_network_short
+                : R.string.quality_sharp_short);
+
+        p.section(getString(R.string.section_picture));
+        p.row(getString(R.string.tile_quality), getString(R.string.pref_quality_hint), quality, true,
+                this::showQualityDialog);
+        p.row(getString(R.string.pref_image), getString(R.string.pref_image_hint),
+                getString(receiverPrefs.isFillScreen() ? R.string.image_fill_short : R.string.image_fit_short), false,
+                () -> {
+                    receiverPrefs.setFillScreen(!receiverPrefs.isFillScreen());
+                    refreshSettings();
+                });
+        p.row(getString(R.string.pref_audio), null,
+                getString(receiverPrefs.isAudioOnTv() ? R.string.audio_tv : R.string.audio_pc), false,
+                () -> {
+                    receiverPrefs.setAudioOnTv(!receiverPrefs.isAudioOnTv());
+                    refreshSettings();
+                });
+
+        p.section(getString(R.string.section_casting));
+        p.row(getString(R.string.devices_title), getString(R.string.pref_devices_hint),
+                String.valueOf(pairedComputerCount()), true, this::showDevicesDialog);
+        p.row(getString(R.string.pref_takeover), null,
+                takeoverLabel(receiverPrefs.getTakeoverPolicy()), true, this::showTakeoverDialog);
+
+        p.section(getString(R.string.section_this_tv));
+        p.row(getString(R.string.pref_name), null, receiverPrefs.getName(), true, this::showRenameDialog);
+        p.row(getString(R.string.diag_autostart), getString(R.string.pref_autostart_hint),
+                autostartLabel(), false, this::toggleAutostart);
+        p.row(getString(R.string.pref_screensaver), getString(R.string.pref_screensaver_hint),
+                getString(receiverPrefs.isScreensaverEnabled() ? R.string.value_on : R.string.value_off), false,
+                () -> {
+                    receiverPrefs.setScreensaverEnabled(!receiverPrefs.isScreensaverEnabled());
+                    resetScreensaverTimer();
+                    refreshSettings();
+                });
+
+        p.section(getString(R.string.section_security));
+        p.row(getString(R.string.pref_admin_pin), getString(R.string.pref_admin_pin_hint),
+                getString(receiverPrefs.hasAdminPin() ? R.string.value_on : R.string.value_off), true,
+                this::showAdminPinDialog);
+
+        p.section(getString(R.string.section_info));
+        p.row(getString(R.string.settings_diagnostics), getString(R.string.pref_diagnostics_hint), null, true,
+                this::showDiagnosticsDialog);
+        p.row(getString(R.string.about_title), null, "v" + BuildConfig.VERSION_NAME, true, this::showAboutDialog);
+    }
+
+    private int pairedComputerCount() {
+        ComputerDatabaseManager db = new ComputerDatabaseManager(this);
+        try {
+            return db.getAllComputers().size();
+        } finally {
+            db.close();
+        }
+    }
+
+    private void showAboutDialog() {
         new AlertDialog.Builder(this)
-                .setTitle(R.string.settings_title)
-                .setItems(items, (dialog, which) -> {
-                    switch (which) {
-                        case 0:
-                            showQualityDialog();
-                            break;
-                        case 1:
-                            receiverPrefs.setAudioOnTv(!receiverPrefs.isAudioOnTv());
-                            showSettingsDialog();
-                            break;
-                        case 2:
-                            receiverPrefs.setFillScreen(!receiverPrefs.isFillScreen());
-                            showSettingsDialog();
-                            break;
-                        case 3:
-                            showTakeoverDialog();
-                            break;
-                        case 4:
-                            toggleAutostart();
-                            break;
-                        case 5:
-                            receiverPrefs.setScreensaverEnabled(!receiverPrefs.isScreensaverEnabled());
-                            resetScreensaverTimer();
-                            showSettingsDialog();
-                            break;
-                        case 6:
-                            showAdminPinDialog();
-                            break;
-                        case 7:
-                            showDiagnosticsDialog();
-                            break;
-                        case 8:
-                            startActivity(new Intent(ReceiverActivity.this, StreamSettings.class));
-                            break;
-                        case 9:
-                            startActivity(new Intent(ReceiverActivity.this, PcView.class));
-                            break;
-                    }
-                })
+                .setTitle(getString(R.string.about_title))
+                .setMessage(getString(R.string.about_message, BuildConfig.VERSION_NAME))
+                .setPositiveButton(android.R.string.ok, null)
                 .show();
     }
 
@@ -1443,6 +1489,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                     receiverPrefs.setQuality(values[which]);
                     dialog.dismiss();
                 })
+                .setOnDismissListener(d -> refreshSettings())
                 .show();
     }
 
@@ -1483,6 +1530,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             }
             builder.setItems(rows, (dialog, which) -> confirmForget(computers.get(which), history));
         }
+        builder.setOnDismissListener(d -> refreshSettings());
         builder.show();
     }
 
@@ -1550,6 +1598,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                     DiagnosticsLog.event("Forgot PC " + name);
                 })
                 .setNegativeButton(android.R.string.cancel, null)
+                .setOnDismissListener(d -> refreshSettings())
                 .show();
     }
 
