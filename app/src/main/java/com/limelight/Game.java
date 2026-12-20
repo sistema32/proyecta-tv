@@ -43,7 +43,9 @@ import android.app.Activity;
 import android.app.PictureInPictureParams;
 import android.app.PictureInPictureUiState;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
+import android.content.IntentFilter;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
@@ -182,6 +184,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     public static final String EXTRA_APP_HDR = "HDR";
     public static final String EXTRA_SERVER_CERT = "ServerCert";
 
+    // Proyecta: lets the receiver home screen end the stream when the sender PC asks to stop
+    private final BroadcastReceiver proyectaStopReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            finish();
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -211,6 +221,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Inflate the content
         setContentView(R.layout.activity_game);
+
+        IntentFilter proyectaStopFilter = new IntentFilter(com.limelight.proyecta.ReceiverActivity.ACTION_STOP_STREAM);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(proyectaStopReceiver, proyectaStopFilter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(proyectaStopReceiver, proyectaStopFilter);
+        }
 
         // Start the spinner
         spinner = SpinnerDialog.displayDialog(this, getResources().getString(R.string.conn_establishing_title),
@@ -1060,6 +1077,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     protected void onDestroy() {
         super.onDestroy();
+
+        try {
+            unregisterReceiver(proyectaStopReceiver);
+        } catch (IllegalArgumentException ignored) {}
 
         if (controllerHandler != null) {
             controllerHandler.destroy();

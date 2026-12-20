@@ -1,0 +1,272 @@
+package com.limelight.proyecta;
+
+import com.limelight.LimeLog;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketException;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+
+/**
+ * Minimal HTTP/1.1 control server that lets a sender PC ask this TV to start
+ * or stop showing its screen. See PROTOCOL.md for the wire format.
+ *
+ * Endpoints:
+ *   GET  /api/v1/info  -> receiver name, id and state
+ *   POST /api/v1/cast  -> connect back to the requesting PC and show its screen
+ *   POST /api/v1/stop  -> stop the current stream
+ *
+ * The TV always connects to the IP address the request came from, never to an
+ * address taken from the request body, so a sender cannot point the TV at a
+ * third machine.
+ */
+public class ControlServer {
+    public static final int DEFAULT_PORT = 47900;
+
+    private static final int MAX_HEADER_BYTES = 8 * 1024;
+    private static final int MAX_BODY_BYTES = 16 * 1024;
+    private static final int SOCKET_TIMEOUT_MS = 5000;
+
+    public interface Handler {
+        JSONObject onInfo();
+        Response onCast(InetAddress sender, JSONObject request);
+        Response onStop(InetAddress sender);
+    }
+
+    public static class Response {
+        public final int status;
+        public final JSONObject body;
+
+        public Response(int status, JSONObject body) {
+            this.status = status;
+            this.body = body;
+        }
+
+        public static Response of(int status, String state, String message) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("state", state);
+                if (message != null) {
+                    o.put("message", message);
+                }
+            } catch (JSONException ignored) {}
+            return new Response(status, o);
+        }
+    }
+
+    private final int port;
+    private final Handler handler;
+    private ServerSocket serverSocket;
+    private Thread acceptThread;
+    private volatile boolean running;
+
+    public ControlServer(int port, Handler handler) {
+        this.port = port;
+        this.handler = handler;
+    }
+
+    public int getPort() {
+        return serverSocket != null ? serverSocket.getLocalPort() : port;
+    }
+
+    public synchronized void start() throws IOException {
+        if (running) {
+            return;
+        }
+        serverSocket = new ServerSocket();
+        serverSocket.setReuseAddress(true);
+        serverSocket.bind(new java.net.InetSocketAddress(port));
+        running = true;
+
+        acceptThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                acceptLoop();
+            }
+        }, "ProyectaControlServer");
+        acceptThread.start();
+        LimeLog.info("Proyecta control server listening on port " + getPort());
+    }
+
+    public synchronized void stop() {
+        running = false;
+        if (serverSocket != null) {
+            try {
+                serverSocket.close();
+            } catch (IOException ignored) {}
+            serverSocket = null;
+        }
+        if (acceptThread != null) {
+            acceptThread.interrupt();
+            acceptThread = null;
+        }
+    }
+
+    private void acceptLoop() {
+        while (running) {
+            final Socket client;
+            try {
+                client = serverSocket.accept();
+            } catch (SocketException e) {
+                // Closed by stop()
+                break;
+            } catch (IOException e) {
+                LimeLog.warning("Control server accept failed: " + e.getMessage());
+                continue;
+            }
+
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    handleClient(client);
+                }
+            }, "ProyectaControlClient").start();
+        }
+    }
+
+    private void handleClient(Socket client) {
+        try {
+            client.setSoTimeout(SOCKET_TIMEOUT_MS);
+            InputStream in = new BufferedInputStream(client.getInputStream());
+            OutputStream out = client.getOutputStream();
+
+            String head = readHead(in);
+            if (head == null) {
+                writeResponse(out, Response.of(400, "error", "Malformed request"));
+                return;
+            }
+
+            String[] lines = head.split("\r\n");
+            String[] requestLine = lines[0].split(" ");
+            if (requestLine.length < 2) {
+                writeResponse(out, Response.of(400, "error", "Malformed request line"));
+                return;
+            }
+            String method = requestLine[0].toUpperCase(Locale.ROOT);
+            String path = requestLine[1];
+            int queryIdx = path.indexOf('?');
+            if (queryIdx >= 0) {
+                path = path.substring(0, queryIdx);
+            }
+
+            int contentLength = 0;
+            for (int i = 1; i < lines.length; i++) {
+                int colon = lines[i].indexOf(':');
+                if (colon > 0 && lines[i].substring(0, colon).trim().equalsIgnoreCase("Content-Length")) {
+                    try {
+                        contentLength = Integer.parseInt(lines[i].substring(colon + 1).trim());
+                    } catch (NumberFormatException e) {
+                        writeResponse(out, Response.of(400, "error", "Bad Content-Length"));
+                        return;
+                    }
+                }
+            }
+            if (contentLength < 0 || contentLength > MAX_BODY_BYTES) {
+                writeResponse(out, Response.of(413, "error", "Body too large"));
+                return;
+            }
+
+            byte[] bodyBytes = new byte[contentLength];
+            int read = 0;
+            while (read < contentLength) {
+                int r = in.read(bodyBytes, read, contentLength - read);
+                if (r < 0) {
+                    break;
+                }
+                read += r;
+            }
+
+            JSONObject body = new JSONObject();
+            if (read > 0) {
+                try {
+                    body = new JSONObject(new String(bodyBytes, 0, read, StandardCharsets.UTF_8));
+                } catch (JSONException e) {
+                    writeResponse(out, Response.of(400, "error", "Body must be a JSON object"));
+                    return;
+                }
+            }
+
+            InetAddress sender = client.getInetAddress();
+            Response response;
+            if (path.equals("/api/v1/info") && method.equals("GET")) {
+                response = new Response(200, handler.onInfo());
+            } else if (path.equals("/api/v1/cast") && method.equals("POST")) {
+                response = handler.onCast(sender, body);
+            } else if (path.equals("/api/v1/stop") && method.equals("POST")) {
+                response = handler.onStop(sender);
+            } else if (path.startsWith("/api/v1/")) {
+                response = Response.of(404, "error", "Unknown endpoint");
+            } else {
+                response = Response.of(404, "error", "Not found");
+            }
+            writeResponse(out, response);
+        } catch (IOException e) {
+            LimeLog.warning("Control client error: " + e.getMessage());
+        } finally {
+            try {
+                client.close();
+            } catch (IOException ignored) {}
+        }
+    }
+
+    /** Reads up to the blank line that ends the HTTP headers. */
+    private static String readHead(InputStream in) throws IOException {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        int state = 0; // counts progress through "\r\n\r\n"
+        while (buf.size() < MAX_HEADER_BYTES) {
+            int b = in.read();
+            if (b < 0) {
+                return null;
+            }
+            buf.write(b);
+            if ((state == 0 || state == 2) && b == '\r') {
+                state++;
+            } else if ((state == 1 || state == 3) && b == '\n') {
+                state++;
+                if (state == 4) {
+                    String s = buf.toString("ISO-8859-1");
+                    return s.substring(0, s.length() - 4);
+                }
+            } else {
+                state = (b == '\r') ? 1 : 0;
+            }
+        }
+        return null;
+    }
+
+    private static void writeResponse(OutputStream out, Response response) throws IOException {
+        byte[] body = (response.body != null ? response.body.toString() : "{}")
+                .getBytes(StandardCharsets.UTF_8);
+        String head = "HTTP/1.1 " + response.status + " " + reason(response.status) + "\r\n" +
+                "Content-Type: application/json; charset=utf-8\r\n" +
+                "Content-Length: " + body.length + "\r\n" +
+                "Connection: close\r\n\r\n";
+        out.write(head.getBytes(StandardCharsets.ISO_8859_1));
+        out.write(body);
+        out.flush();
+    }
+
+    private static String reason(int status) {
+        switch (status) {
+            case 200: return "OK";
+            case 202: return "Accepted";
+            case 400: return "Bad Request";
+            case 403: return "Forbidden";
+            case 404: return "Not Found";
+            case 409: return "Conflict";
+            case 413: return "Payload Too Large";
+            case 503: return "Service Unavailable";
+            default: return "Status";
+        }
+    }
+}

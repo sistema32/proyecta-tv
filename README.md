@@ -1,35 +1,92 @@
-# Moonlight Android
+# Proyecta TV (receptor para Android TV)
 
-[![CI](https://github.com/moonlight-stream/moonlight-android/actions/workflows/ci.yml/badge.svg)](https://github.com/moonlight-stream/moonlight-android/actions/workflows/ci.yml)
-[![Translation Status](https://hosted.weblate.org/widgets/moonlight/-/moonlight-android/svg-badge.svg)](https://hosted.weblate.org/projects/moonlight/moonlight-android/)
+Proyecta TV muestra la pantalla de un computador en una TV con Android TV a través de la red local (Wi-Fi o cable). Está pensada para **productividad**: presentaciones, clases, reuniones y documentos. Para juegos, usa Moonlight.
 
-[Moonlight for Android](https://moonlight-stream.org) is an open source client for NVIDIA GameStream and [Sunshine](https://github.com/LizardByte/Sunshine).
+Este repositorio es el **receptor** que se instala en la TV. Se basa en [Moonlight para Android](https://github.com/moonlight-stream/moonlight-android) y usa [Sunshine](https://github.com/LizardByte/Sunshine) en el computador como motor de transmisión.
 
-Moonlight for Android will allow you to stream your full collection of games from your Windows PC to your Android device,
-whether in your own home or over the internet.
+> Estado: **prototipo (0.1)**. Falta probarlo en TVs reales.
 
-Moonlight also has a [PC client](https://github.com/moonlight-stream/moonlight-qt) and [iOS/tvOS client](https://github.com/moonlight-stream/moonlight-ios).
+## Cómo funciona
 
-You can follow development on our [Discord server](https://moonlight-stream.org/discord) and help translate Moonlight into your language on [Weblate](https://hosted.weblate.org/projects/moonlight/moonlight-android/).
+```
+ Computador                                   TV (Android TV)
+ ┌──────────────────────────┐                 ┌──────────────────────────┐
+ │ Emisor (app de bandeja / │  1. "muéstrame" │ Proyecta TV              │
+ │ tools/proyecta_cast.py)  │ ──────────────► │  servidor de control     │
+ │                          │   HTTP :47900   │  anuncio mDNS            │
+ │ Sunshine                 │ ◄────────────── │  cliente Moonlight       │
+ │  (captura + codifica)    │  2. la TV se    │  (decodifica por HW)     │
+ │                          │     conecta y   │                          │
+ │                          │     recibe video│                          │
+ └──────────────────────────┘                 └──────────────────────────┘
+```
 
-## Downloads
-* [Google Play Store](https://play.google.com/store/apps/details?id=com.limelight)
-* [Amazon App Store](https://www.amazon.com/gp/product/B00JK4MFN2)
-* [F-Droid](https://f-droid.org/packages/com.limelight)
-* [APK](https://github.com/moonlight-stream/moonlight-android/releases)
+1. La TV se anuncia en la red como `_proyecta._tcp` con el nombre de la sala (por ejemplo "Sala 3").
+2. Desde el computador se elige la TV. El emisor le pide que se conecte a él (`POST /api/v1/cast`).
+3. La TV se conecta al Sunshine **de la IP que hizo la solicitud** y a ninguna otra.
+4. La primera vez, la TV muestra un PIN de 4 dígitos. Quien está frente a la TV lo ingresa en el computador y el emisor se lo entrega a Sunshine. Ese PIN demuestra que la persona está en la sala.
+5. Desde ahí la TV muestra el escritorio. `POST /api/v1/stop` lo detiene (solo puede hacerlo el mismo computador que está transmitiendo).
 
-## Building
-* Install Android Studio and the Android NDK
-* Run ‘git submodule update --init --recursive’ from within moonlight-android/
-* In moonlight-android/, create a file called ‘local.properties’. Add an ‘ndk.dir=’ property to the local.properties file and set it equal to your NDK directory.
-* Build the APK using Android Studio or gradle (prebuilt native dependencies are downloaded automatically by Gradle during the build)
+El detalle del protocolo está en [PROTOCOL.md](PROTOCOL.md).
 
-## Authors
+## Diferencias con Moonlight
 
-* [Cameron Gutman](https://github.com/cgutman)  
-* [Diego Waxemberg](https://github.com/dwaxemberg)  
-* [Aaron Neyer](https://github.com/Aaronneyer)  
-* [Andrew Hennessy](https://github.com/yetanothername)
+- La pantalla de inicio es una pantalla de "lista para recibir" con el nombre y la dirección de la TV. La interfaz original de Moonlight queda disponible como **Modo avanzado**.
+- La conexión se inicia desde el computador, no desde la TV.
+- En el primer inicio se aplican ajustes para texto nítido: resolución nativa de la TV, bitrate de 20 Mbps (40 Mbps en 4K), ritmo de cuadros equilibrado, audio en la TV, sin controles en pantalla y sin avisos sobre la conexión.
+- La TV no se apaga mientras la app está abierta.
+- Tiene su propio identificador de aplicación (`org.proyectatv.receiver`), así que se puede instalar junto a Moonlight.
 
-Moonlight is the work of students at [Case Western](http://case.edu) and was
-started as a project at [MHacks](http://mhacks.org).
+## Probarlo
+
+**En el computador (Windows, Linux o macOS):**
+1. Instala [Sunshine](https://github.com/LizardByte/Sunshine/releases) y crea el usuario de su interfaz web (https://localhost:47990).
+2. En Sunshine, desactiva teclado, mouse y control remoto si solo vas a mostrar la pantalla (Configuración → Input).
+
+**En la TV:**
+1. Instala el APK (en GitHub: Actions → la última ejecución → artefacto `proyecta-tv-debug-apk`) con *Downloader* o `adb install`.
+2. Abre **Proyecta TV**. Verás su nombre y su dirección IP.
+
+**Transmitir (emisor de prueba, Python 3):**
+
+```bash
+python tools/proyecta_cast.py cast --tv 192.168.1.50
+```
+
+```bash
+python tools/proyecta_cast.py stop --tv 192.168.1.50
+```
+
+Para buscar TVs sin conocer su IP: `pip install zeroconf` y luego `python tools/proyecta_cast.py list`.
+
+## Requisitos de red
+
+La TV y el computador deben poder verse en la red local:
+- Las redes Wi-Fi con **aislamiento de clientes** (común en redes de invitados e institucionales) lo impiden.
+- Puertos: TCP 47900 en la TV, y TCP 47984, 47989, 47990 y 48010 más UDP 47998–48000 en el computador (Sunshine).
+- El anuncio mDNS (UDP 5353) es opcional: sin él se usa la IP que muestra la TV.
+
+## Compilar
+
+Se compila igual que Moonlight (Android SDK, NDK y submódulos):
+
+```bash
+git clone --recursive <este repositorio>
+```
+
+```bash
+./gradlew assembleNonRootDebug
+```
+
+GitHub Actions compila el APK de depuración en cada push.
+
+## Próximos pasos
+
+- App de bandeja para Windows (lista de TVs, Transmitir / Detener, PIN y configuración de Sunshine).
+- Confirmación en la TV antes de que otro computador reemplace la transmisión actual.
+- Inicio automático al encender la TV (modo kiosco).
+- Modo "extender" (la TV como segundo monitor) usando una pantalla virtual en el computador.
+
+## Licencia y créditos
+
+GPL-3.0, igual que Moonlight (ver [LICENSE.txt](LICENSE.txt)). Basado en el trabajo de Cameron Gutman y los colaboradores de Moonlight, y en Sunshine de LizardByte. Proyecta TV no está afiliado a esos proyectos.

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="receiver_status_idle">Ready. Choose this TV in Proyecta on your computer to show your screen.</string>
+    <string name="receiver_status_connecting">Connecting to %1$s…</string>
+    <string name="receiver_status_pairing">First time with %1$s. Enter this PIN on the computer:</string>
+    <string name="receiver_address">Address: %1$s</string>
+    <string name="receiver_no_network">No network connection</string>
+    <string name="receiver_error_unreachable">Could not reach the streaming service on %1$s. Check that Sunshine is running on that computer.</string>
+    <string name="receiver_error_no_desktop">The computer does not offer a desktop to show.</string>
+    <string name="receiver_error_wrong_pin">Wrong PIN. Try again from the computer.</string>
+    <string name="receiver_error_pair_failed">Pairing failed. Try again from the computer.</string>
+    <string name="receiver_error_generic">Could not start: %1$s</string>
+    <string name="receiver_rename">Rename</string>
+    <string name="receiver_rename_title">Name of this TV</string>
+    <string name="receiver_settings">Image settings</string>
+    <string name="receiver_advanced">Advanced mode</string>
+</resources>

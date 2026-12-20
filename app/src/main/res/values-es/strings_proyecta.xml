@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="receiver_status_idle">Lista. Elige esta TV en Proyecta desde tu computador para mostrar tu pantalla.</string>
+    <string name="receiver_status_connecting">Conectando con %1$s…</string>
+    <string name="receiver_status_pairing">Primera vez con %1$s. Ingresa este PIN en el computador:</string>
+    <string name="receiver_address">Dirección: %1$s</string>
+    <string name="receiver_no_network">Sin conexión de red</string>
+    <string name="receiver_error_unreachable">No se pudo contactar al servicio de transmisión en %1$s. Revisa que Sunshine esté abierto en ese computador.</string>
+    <string name="receiver_error_no_desktop">El computador no ofrece un escritorio para mostrar.</string>
+    <string name="receiver_error_wrong_pin">PIN incorrecto. Vuelve a intentarlo desde el computador.</string>
+    <string name="receiver_error_pair_failed">No se pudo emparejar. Vuelve a intentarlo desde el computador.</string>
+    <string name="receiver_error_generic">No se pudo iniciar: %1$s</string>
+    <string name="receiver_rename">Cambiar nombre</string>
+    <string name="receiver_rename_title">Nombre de esta TV</string>
+    <string name="receiver_settings">Ajustes de imagen</string>
+    <string name="receiver_advanced">Modo avanzado</string>
+</resources>
