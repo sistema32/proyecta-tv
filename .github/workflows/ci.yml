@@ -56,6 +56,20 @@ jobs:
       - name: Build debug APK
         run: ./gradlew assembleNonRootDebug
 
+      # The optimized build (as published) also goes to the emulator test, signed with the debug key
+      - name: Build release APK for the emulator test
+        run: |
+          ./gradlew assembleNonRootRelease
+          mkdir -p release-test && cp app/build/outputs/apk/nonRoot/release/*.apk release-test/
+          rm -rf app/build/outputs/apk/nonRoot/release
+
+      - name: Upload release APK for the emulator test
+        uses: actions/upload-artifact@v7
+        with:
+          name: proyecta-tv-release-test-apk
+          path: release-test/*.apk
+          if-no-files-found: error
+
       - name: Unit tests (TV app)
         run: ./gradlew testNonRootDebugUnitTest
 
@@ -136,6 +150,12 @@ jobs:
           name: proyecta-tv-debug-apk
           path: dist
 
+      - name: Download release APK (debug key)
+        uses: actions/download-artifact@v7
+        with:
+          name: proyecta-tv-release-test-apk
+          path: dist-release
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -151,7 +171,9 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: ./tools/ci/emulator-smoke.sh
+          script: |
+            ./tools/ci/release-smoke.sh
+            ./tools/ci/emulator-smoke.sh
 
       - name: Upload screenshots and log
         if: always()

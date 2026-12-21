@@ -204,9 +204,9 @@ android {
             resValue "string", "app_label", "Proyecta TV"
             resValue "string", "app_label_root", "Proyecta TV (Root)"
 
-            if (System.getenv("PROYECTA_KEYSTORE")) {
-                signingConfig signingConfigs.proyecta
-            }
+            // Without the real key (every build but a release) it is signed with the debug key,
+            // so CI can install and test the optimized build too
+            signingConfig System.getenv("PROYECTA_KEYSTORE") ? signingConfigs.proyecta : signingConfigs.debug
 
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
