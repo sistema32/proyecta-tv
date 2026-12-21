@@ -293,7 +293,7 @@ jobs:
           $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
           if (-not ($who -contains $me)) { throw "The user who installed ($me) may not use the account" }
           # IT can allow another (limited) account
-          net user proyecta-ci 'Ci-Passw0rd-123!' /add | Out-Null
+          New-LocalUser -Name proyecta-ci -Password (ConvertTo-SecureString 'Ci-Passw0rd-1!' -AsPlainText -Force) | Out-Null
           $p = Start-Process "C:\Program Files\Proyecta\ProyectaPC.exe" -ArgumentList '--allow-user', "$env:COMPUTERNAME\proyecta-ci" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "--allow-user failed" }
           $who = (Get-Acl C:\ProgramData\Proyecta\sunshine.json).Access | ForEach-Object { $_.IdentityReference.Value }
