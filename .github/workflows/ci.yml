@@ -20,9 +20,9 @@ permissions:
   contents: read
 
 env:
-  # Builds are 0.5.0; a "v1.2.3" tag or a "release/v1.2.3" branch overrides this with 1.2.3
+  # Builds are 0.5.1; a "v1.2.3" tag or a "release/v1.2.3" branch overrides this with 1.2.3
   # (see "Version from tag"). A release branch also publishes the GitHub release and creates the tag.
-  PROYECTA_VERSION: '0.5.0'
+  PROYECTA_VERSION: '0.5.1'
 
 jobs:
   build:
