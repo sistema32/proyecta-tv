@@ -384,6 +384,15 @@ public sealed class SunshineManager
             RunHidden("netsh.exe", null, wait: true, args: new[] { "advfirewall", "firewall", "delete", "rule", $"name={name}" });
         }
         MachineCredentials.Delete();
+        // The virtual monitor, if Proyecta installed it
+        try
+        {
+            VirtualDisplay.Uninstall(evenIfNotOurs: false);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            // Not worth failing the uninstall over
+        }
         if (!removeSunshine)
         {
             return 0;
@@ -480,7 +489,7 @@ public sealed class SunshineManager
     }
 
     /// <summary>Runs elevated: chooses the screen Sunshine shows ("" for the main one) and restarts it.</summary>
-    public static int SetDisplay(string deviceId)
+    public static int SetDisplay(string deviceId, bool extend = false)
     {
         var config = ConfigFile();
         if (config == null)
@@ -489,13 +498,23 @@ public sealed class SunshineManager
         }
         RunHidden("sc.exe", $"stop {ServiceName}", wait: true);
         WaitForServiceState("STOPPED", TimeSpan.FromSeconds(15));
-        UpdateConfig(config, new Dictionary<string, string> { ["output_name"] = deviceId });
+        UpdateConfig(config, new Dictionary<string, string>
+        {
+            ["output_name"] = deviceId,
+            // Extending: Sunshine switches the virtual monitor on (at the TV's resolution) when a
+            // stream starts and off when it ends. Showing a real screen needs none of that.
+            ["dd_configuration_option"] = extend ? "ensure_active" : "disabled",
+            ["dd_resolution_option"] = "auto",
+        });
         RunHidden("sc.exe", $"start {ServiceName}", wait: true);
         return 0;
     }
 
     /// <summary>The screen chosen in sunshine.conf, or "" for Sunshine's default.</summary>
-    public static string ConfiguredDisplay()
+    public static string ConfiguredDisplay() => ConfigValue("output_name");
+
+    /// <summary>A value from sunshine.conf, or "" when it is not set or cannot be read.</summary>
+    private static string ConfigValue(string name)
     {
         var config = ConfigFile();
         if (config == null || !File.Exists(config))
@@ -508,7 +527,7 @@ public sealed class SunshineManager
             {
                 var eq = line.IndexOf('=');
                 if (eq > 0 && !line.TrimStart().StartsWith('#')
-                    && line[..eq].Trim().Equals("output_name", StringComparison.OrdinalIgnoreCase))
+                    && line[..eq].Trim().Equals(name, StringComparison.OrdinalIgnoreCase))
                 {
                     return line[(eq + 1)..].Trim();
                 }
@@ -533,6 +552,48 @@ public sealed class SunshineManager
         var log = await http.GetStringAsync(ApiBase + "/api/logs", ct);
         return ParseDisplays(log);
     }
+
+    /// <summary>
+    /// The device id Sunshine gives the virtual monitor (listed even while it is off), or null.
+    /// </summary>
+    internal static string? VirtualDisplayId(string log)
+    {
+        var marker = log.LastIndexOf("Currently available display devices:", StringComparison.Ordinal);
+        var start = marker < 0 ? -1 : log.IndexOf('[', marker);
+        var end = MatchingBracket(log, start);
+        if (start < 0 || end < 0)
+        {
+            return null;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(log[start..(end + 1)]);
+            foreach (var d in doc.RootElement.EnumerateArray())
+            {
+                if (d.TryGetProperty("friendly_name", out var fn)
+                    && string.Equals(fn.GetString()?.Trim(), VirtualDisplay.MonitorName, StringComparison.OrdinalIgnoreCase)
+                    && d.TryGetProperty("device_id", out var id))
+                {
+                    return id.GetString();
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Unexpected log format
+        }
+        return null;
+    }
+
+    public async Task<string?> GetVirtualDisplayIdAsync(CancellationToken ct = default)
+    {
+        using var http = CreateApiClient();
+        return VirtualDisplayId(await http.GetStringAsync(ApiBase + "/api/logs", ct));
+    }
+
+    /// <summary>True when Sunshine is set to extend (stream the virtual monitor).</summary>
+    public static bool ConfiguredToExtend() =>
+        string.Equals(ConfigValue("dd_configuration_option"), "ensure_active", StringComparison.OrdinalIgnoreCase);
 
     internal static List<DisplayInfo> ParseDisplays(string log)
     {
@@ -761,6 +822,14 @@ public sealed class SunshineManager
             }
             Thread.Sleep(500);
         }
+    }
+
+    /// <summary>Runs elevated: restarts Sunshine, which then lists the screens again.</summary>
+    public static void RestartService()
+    {
+        RunHidden("sc.exe", $"stop {ServiceName}", wait: true);
+        WaitForServiceState("STOPPED", TimeSpan.FromSeconds(15));
+        RunHidden("sc.exe", $"start {ServiceName}", wait: true);
     }
 
     public static void StartService()

@@ -259,6 +259,23 @@ jobs:
           Write-Host "Sunshine $($lock.tag) $($lock.file) sha256:$hash"
           if ($hash -ne $lock.sha256) { throw "Sunshine installer does not match sunshine.lock" }
 
+      - name: Download the virtual monitor driver for the installer
+        shell: pwsh
+        run: |
+          # The TV as a second screen: the exact package pinned in vdd.lock, checked by SHA-256
+          $lock = @{}
+          Get-Content sender-windows/installer/vdd.lock | Where-Object { $_ -match '^(\w+)=(.+)$' } | ForEach-Object { $lock[$Matches[1]] = $Matches[2].Trim() }
+          Invoke-WebRequest "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/$($lock.tag)/$($lock.file)" -OutFile vdd.zip
+          $hash = (Get-FileHash vdd.zip -Algorithm SHA256).Hash.ToLower()
+          Write-Host "VDD $($lock.tag) sha256:$hash"
+          if ($hash -ne $lock.sha256) { throw "Virtual monitor driver does not match vdd.lock" }
+          Expand-Archive vdd.zip -DestinationPath vdd -Force
+          # The installer takes the folder with the .inf (the zip may or may not have a folder inside)
+          $inf = Get-ChildItem vdd -Recurse -Filter MttVDD.inf | Select-Object -First 1
+          if (-not $inf) { throw "No MttVDD.inf in the package" }
+          (Get-AuthenticodeSignature (Join-Path $inf.DirectoryName 'MttVDD.cat')).SignerCertificate.Subject | Write-Host
+          "VDD_DIR=$($inf.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Build installer
         shell: pwsh
         run: |
@@ -268,7 +285,7 @@ jobs:
             $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           } else { $iscc = $iscc.Source }
           Push-Location sender-windows/installer
-          & $iscc "/DAppVersion=$env:PROYECTA_VERSION" "/DSourceExe=..\..\publish\ProyectaPC.exe" "/DSunshineInstaller=..\..\sunshine-installer.msi" ProyectaPC.iss
+          & $iscc "/DAppVersion=$env:PROYECTA_VERSION" "/DSourceExe=..\..\publish\ProyectaPC.exe" "/DSunshineInstaller=..\..\sunshine-installer.msi" "/DVddDir=$env:VDD_DIR" ProyectaPC.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
 
@@ -309,11 +326,43 @@ jobs:
           if (-not $ready) { Get-Content install.log -Tail 40; throw "Proyecta cannot use Sunshine after a silent install" }
           Write-Host "Sunshine ready for Proyecta"
 
+          # The TV as a second screen. A person accepts Windows' question about trusting SignPath
+          # Foundation once; here that answer is given ahead (its certificate as a trusted publisher)
+          $cat = 'C:\Program Files\Proyecta\vdd\MttVDD.cat'
+          if (-not (Test-Path $cat)) { throw "The virtual monitor driver is not in the installer" }
+          $signer = (Get-AuthenticodeSignature $cat).SignerCertificate
+          $store = New-Object System.Security.Cryptography.X509Certificates.X509Store('TrustedPublisher', 'LocalMachine')
+          $store.Open('ReadWrite'); $store.Add($signer); $store.Close()
+          $vdd = Start-Process $app -ArgumentList '--install-vdd' -PassThru
+          if (-not $vdd.WaitForExit(180000)) { $vdd.Kill(); throw "Installing the virtual monitor did not finish (a Windows prompt?)" }
+          Write-Host "--install-vdd: $($vdd.ExitCode)"
+          if ($vdd.ExitCode -ne 0) { throw "Installing the virtual monitor failed" }
+          Get-PnpDevice | Where-Object { $_.HardwareID -contains 'Root\MttVDD' } | Format-Table Status, Class, FriendlyName, InstanceId -AutoSize | Out-String | Write-Host
+          if (-not (Get-PnpDevice | Where-Object { $_.HardwareID -contains 'Root\MttVDD' })) { throw "No virtual monitor device" }
+          Start-Sleep 5
+          $s = Start-Process $app -ArgumentList '--vdd-off' -Wait -PassThru -NoNewWindow
+          Write-Host "--vdd-off: $($s.ExitCode) (1 installed, 2 on the desktop, 4 Sunshine sees it)"
+          if (-not ($s.ExitCode -band 1)) { throw "Proyecta does not see the virtual monitor as installed" }
+          if ($s.ExitCode -band 2) { throw "The virtual monitor is still on the desktop after switching it off" }
+          $seen = $false
+          for ($i = 0; $i -lt 12 -and -not $seen; $i++) {
+            $s = Start-Process $app -ArgumentList '--vdd-status' -Wait -PassThru -NoNewWindow
+            $seen = [bool]($s.ExitCode -band 4)
+            if (-not $seen) { Start-Sleep 5 }
+          }
+          if ($seen) {
+            Write-Host "Sunshine lists the virtual monitor"
+          } else {
+            # A runner without a GPU may not run the driver: report, do not fail the build
+            Write-Host "::warning::Sunshine does not list the virtual monitor on this runner (exit $($s.ExitCode))"
+          }
+
           $p = Start-Process "C:\Program Files\Proyecta\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           # The uninstaller copies itself to a temporary folder; wait until the files are gone
           for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep 1 }
           if (Test-Path $app) { throw "Proyecta PC still installed" }
           if (Test-Path $sun) { throw "Sunshine still installed" }
+          if (Get-PnpDevice | Where-Object { $_.HardwareID -contains 'Root\MttVDD' }) { throw "The virtual monitor was left behind" }
           if (Test-Path C:\ProgramData\Proyecta\sunshine.json) { throw "PC-wide account left behind" }
           sc.exe query SunshineService
           if ($LASTEXITCODE -eq 0) { throw "Sunshine service left behind" }

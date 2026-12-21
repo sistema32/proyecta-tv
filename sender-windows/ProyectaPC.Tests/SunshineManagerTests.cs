@@ -172,4 +172,29 @@ public class SunshineClientsTests
         Assert.EndsWith(SunshineManager.TestedVersion + "/Sunshine-Windows-AMD64-installer.msi",
             SunshineManager.TestedInstallerUrl(arm64: false));
     }
+
+    [Fact]
+    public void FindsTheVirtualMonitorEvenWhenOff()
+    {
+        const string log = """
+            [2026-12-21 10:00:00]: Info: Currently available display devices:
+            [
+              {"device_id":"{AAA}","display_name":"\\\\.\\DISPLAY1","friendly_name":"ROG PG279Q",
+               "info":{"primary":true,"resolution":{"width":2560,"height":1440}}},
+              {"device_id":"{VVV}","display_name":"","friendly_name":"VDD by MTT","info":null}
+            ]
+            """;
+        Assert.Equal("{VVV}", SunshineManager.VirtualDisplayId(log));
+        // Only active screens are offered as "the screen shown"
+        Assert.Single(SunshineManager.ParseDisplays(log));
+        Assert.Null(SunshineManager.VirtualDisplayId("[2026-12-21]: Info: nothing"));
+    }
+
+    [Fact]
+    public void RecognisesTheVirtualMonitorDriver()
+    {
+        Assert.True(VirtualDisplay.HasHardwareId("Root\\MttVDD\0\0"));
+        Assert.True(VirtualDisplay.HasHardwareId("SomethingElse\0root\\mttvdd\0"));
+        Assert.False(VirtualDisplay.HasHardwareId("Root\\MttVDD2\0PCI\\VEN_10DE\0"));
+    }
 }

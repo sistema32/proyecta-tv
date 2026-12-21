@@ -368,14 +368,22 @@ public partial class MainWindow : Window
             return;
         }
         var picker = new DisplayPickerWindow(this, _sunshine);
-        if (picker.ShowDialog() != true || picker.Chosen == null
-            || string.Equals(picker.Chosen, SunshineManager.ConfiguredDisplay(), StringComparison.OrdinalIgnoreCase))
+        var accepted = picker.ShowDialog() == true;
+        if (picker.InstallRequested)
+        {
+            await InstallSecondScreenAsync();
+            return;
+        }
+        if (!accepted || picker.Chosen == null
+            || string.Equals(picker.Chosen, SunshineManager.ConfiguredDisplay(), StringComparison.OrdinalIgnoreCase)
+               && picker.Extend == SunshineManager.ConfiguredToExtend())
         {
             return;
         }
         TxtSunshine.Text = "Cambiando la pantalla (acepta el permiso de administrador)…";
-        var code = await SunshineManager.RunElevatedAsync("--set-display",
-            picker.Chosen.Length == 0 ? "auto" : picker.Chosen);
+        var code = picker.Extend
+            ? await SunshineManager.RunElevatedAsync("--set-display", picker.Chosen, "extend")
+            : await SunshineManager.RunElevatedAsync("--set-display", picker.Chosen.Length == 0 ? "auto" : picker.Chosen);
         if (code != 0)
         {
             MessageBox.Show(this, "No se pudo cambiar la pantalla. Hace falta aceptar el permiso de administrador.",
@@ -383,6 +391,28 @@ public partial class MainWindow : Window
         }
         await Task.Delay(1500);
         await RefreshSunshineAsync();
+    }
+
+    /// <summary>Installs the virtual monitor, keeps it off until a cast, then reopens the picker.</summary>
+    private async Task InstallSecondScreenAsync()
+    {
+        TxtSunshine.Text = "Instalando la segunda pantalla (acepta el permiso de administrador)…";
+        var code = await SunshineManager.RunElevatedAsync("--install-vdd");
+        // Windows turns a new monitor on: off until the TV uses it, so the mouse does not get lost
+        VirtualDisplay.SwitchOff();
+        await RefreshSunshineAsync();
+        if (code != 0)
+        {
+            MessageBox.Show(this, code == -1
+                    ? "Hace falta aceptar el permiso de administrador para instalar la segunda pantalla."
+                    : "No se pudo instalar la segunda pantalla. Puede que Windows o el antivirus hayan bloqueado " +
+                      "el driver, o que TI no permita instalar drivers en este computador.",
+                "Segunda pantalla", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        // Sunshine needs a moment after restarting to list the new screen
+        await Task.Delay(4000);
+        MenuDisplay_Click(this, new RoutedEventArgs());
     }
 
     // ---- Updates ----

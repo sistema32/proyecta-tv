@@ -1,0 +1,5 @@
+# The Virtual Display Driver package bundled in Proyecta PC's installer (the TV as a second
+# screen). Signed by SignPath Foundation; MIT licence.
+tag=26.12.3
+file=VirtualDisplayDriver-x64.Driver.Only.zip
+sha256=9238068c6288e05445381e7bfb111d71e1a554d44f5f9293d5156d181c83c066

@@ -57,9 +57,66 @@ public partial class App : Application
             Shutdown(status == SunshineStatus.Ready ? 0 : 1);
             return;
         }
-        if (args.Length == 2 && args[0] == "--set-display")
+        if (args.Length is 2 or 3 && args[0] == "--set-display")
         {
-            Shutdown(SunshineManager.SetDisplay(args[1] == "auto" ? "" : args[1]));
+            Shutdown(SunshineManager.SetDisplay(args[1] == "auto" ? "" : args[1], args.Length == 3 && args[2] == "extend"));
+            return;
+        }
+        // The TV as a second screen: install or remove the virtual monitor (elevated)
+        if (args.Length == 1 && args[0] == "--install-vdd")
+        {
+            int code;
+            try
+            {
+                code = VirtualDisplay.Install();
+                // Sunshine lists the screens when it starts
+                SunshineManager.RestartService();
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                Console.Error.WriteLine("VDD install: " + ex.Message);
+                code = 3;
+            }
+            Shutdown(code);
+            return;
+        }
+        if (args.Length == 1 && args[0] == "--uninstall-vdd")
+        {
+            if (SunshineManager.ConfiguredToExtend())
+            {
+                SunshineManager.SetDisplay("", extend: false);
+            }
+            Shutdown(VirtualDisplay.Uninstall(evenIfNotOurs: true));
+            return;
+        }
+        // For IT and CI: is the virtual monitor installed, part of the desktop, seen by Sunshine?
+        // Exit code: 1 installed + 2 on the desktop + 4 Sunshine lists it (8 if the query failed)
+        if (args.Length == 1 && args[0] is "--vdd-status" or "--vdd-off")
+        {
+            AttachConsole(-1);
+            if (args[0] == "--vdd-off")
+            {
+                VirtualDisplay.SwitchOff();
+            }
+            var installed = VirtualDisplay.IsInstalled();
+            var (active, virtualOn) = VirtualDisplay.ActiveMonitors();
+            string? id = null;
+            var code = (installed ? 1 : 0) | (virtualOn ? 2 : 0);
+            try
+            {
+                id = await new SunshineManager(AppSettings.Load()).GetVirtualDisplayIdAsync();
+            }
+            catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException)
+            {
+                code |= 8;
+            }
+            if (id != null)
+            {
+                code |= 4;
+            }
+            Console.WriteLine();
+            Console.WriteLine($"installed={installed} monitors={active} virtualOn={virtualOn} sunshineId={id ?? "-"}");
+            Shutdown(code);
             return;
         }
         if (args.Length == 2 && args[0] == "--set-private" && int.TryParse(args[1], out var index))

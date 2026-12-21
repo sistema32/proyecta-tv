@@ -9,4 +9,11 @@ Sunshine (LizardByte)
   Si Sunshine ya estaba instalado antes que Proyecta, se usa ese y no se reemplaza
   ni se desinstala.
 
+Virtual Display Driver (VirtualDrivers / MikeTheTech)
+  Pantalla virtual para usar la TV como segunda pantalla. Se instala solo si alguien lo pide
+  en Proyecta PC (Menú > Elegir la pantalla que se muestra).
+  Licencia: MIT. Copyright (c) 2024 Virtual Display.
+  Código fuente: https://github.com/VirtualDrivers/Virtual-Display-Driver
+  Firmado por SignPath Foundation.
+
 Proyecta PC se distribuye bajo GPL-3.0. Código fuente: el repositorio del proyecto.

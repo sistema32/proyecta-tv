@@ -43,6 +43,10 @@ Name: "autostart"; Description: "Abrir Proyecta al iniciar Windows"; GroupDescri
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "ProyectaPC.exe"; Flags: ignoreversion
 Source: "..\..\LICENSE.txt"; DestDir: "{app}\licencias"; DestName: "GPL-3.0.txt"; Flags: ignoreversion
 Source: "TERCEROS.txt"; DestDir: "{app}\licencias"; Flags: ignoreversion
+#ifdef VddDir
+; The TV as a second screen: installed only when someone asks for it in Proyecta PC
+Source: "{#VddDir}\*"; DestDir: "{app}\vdd"; Flags: ignoreversion
+#endif
 #ifdef SunshineInstaller
 Source: "{#SunshineInstaller}"; DestDir: "{tmp}"; DestName: "sunshine-installer.msi"; Flags: deleteafterinstall; Check: WillInstallSunshine
 #endif
