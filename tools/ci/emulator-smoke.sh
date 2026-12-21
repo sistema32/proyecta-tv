@@ -183,6 +183,29 @@ info = json.load(open(sys.argv[1]))
 assert info["version"] and info["usage"]["shows"] >= 1, info
 PY
   echo "Slideshow passed"
+
+  # A phone shows its screen live (9.6): a recorded H.264 clip over the mirror connection
+  adb forward tcp:47901 tcp:47901
+  python3 tools/ci/fake_phone_mirror.py 127.0.0.1 "$token" tools/ci/mirror-test.h264 10 > "$OUT/mirror.log" 2>&1 &
+  mirror_pid=$!
+  sleep 5
+  adb exec-out screencap -p > "$OUT/mirror.png"
+  base64 -w 76 "$OUT/mirror.png" | sed 's/^/MIRROR_PNG:/'
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info > "$OUT/info-mirror.json"
+  echo "info while mirroring: $(cat "$OUT/info-mirror.json")"
+  grep -q '"mirror":{' "$OUT/info-mirror.json" || { cat "$OUT/mirror.log"; fail "The TV is not showing the phone"; }
+  adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q "MirrorActivity" || fail "The phone screen is not on the TV"
+  wait "$mirror_pid" || { cat "$OUT/mirror.log"; fail "Sending the phone screen failed"; }
+  cat "$OUT/mirror.log"
+  sleep 3
+  if curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"mirror"'; then
+    fail "The TV still shows the phone after it ended"
+  fi
+  if adb logcat -d | grep -q "Mirror decoder:"; then
+    adb logcat -d | grep "Mirror" | tail -20
+    fail "The TV could not decode the phone's video"
+  fi
+  echo "Phone screen passed"
 fi
 
 # Portrait (phones, tablets, vertical screens): the home screen switches layout without

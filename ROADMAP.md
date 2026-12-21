@@ -52,7 +52,9 @@ Estado actual (v0.4.0): **las fases 0 a 4 están implementadas**, además de emp
 | 8.2 Inventario de TVs | Hecho: *Menú → Inventario de TVs (TI)* en el PC: nombre, sala, versión (marca las desactualizadas), estado, horario y uso de la semana; exporta CSV y abre «Configurar» por fila |
 | 8.3 Horario de uso | Hecho: *Ajustes → Horario de uso* o `schedule` en `/api/v1/config`; fuera del horario la TV responde `409 closed` a transmitir y mostrar archivos |
 | 8.4 Registro de uso local | Hecho: transmisiones, minutos y presentaciones por día (60 días, solo en la TV); se ve en Diagnóstico, en `/info` y en el inventario |
-| 9.8 Pruebas | Parcial: pruebas unitarias y envío celular→TV contra el servidor real de la TV; en el emulador, el punto de entrada y la pantalla del celular. Falta un emulador de celular que envíe al de TV |
+| 9.6 Duplicar la pantalla del celular | Hecho, sin sonido: «Compartir pantalla» con MediaProjection en un servicio en primer plano (notificación con «Dejar de compartir»), H.264 de hasta 1280 px a 30 cuadros, la calidad baja y sube según la red, y gira con el celular. En la TV, `MirrorActivity` decodifica con MediaCodec (`POST /api/v1/mirror` y TCP 47901). Falta el sonido (Android 10+) y medir el retraso en la sala |
+| 9.7 Cámara de documentos en vivo | Hecho: «Cámara en vivo» con Camera2 al mismo flujo, enfoque continuo y al tocar, linterna y «Girar en la TV» |
+| 9.8 Pruebas | Parcial: pruebas unitarias (protocolo de video, envío celular→TV contra el servidor real de la TV); en el emulador de TV, un celular simulado envía un video H.264 por el flujo de 9.6 y se comprueba que la TV lo muestra. Falta un emulador de celular que envíe al de TV |
 
 Las fases van en orden: cada una parte de lo aprendido en la anterior. Las estimaciones son de trabajo de desarrollo; no incluyen el tiempo de prueba en sala.
 

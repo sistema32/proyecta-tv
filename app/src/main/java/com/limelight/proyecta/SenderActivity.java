@@ -54,6 +54,12 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
     private static final int REQ_QR = 4;
     private static final int PERM_QR = 10;
     private static final int PERM_PHOTO = 11;
+    private static final int PERM_LIVE = 12;
+    private static final int PERM_NOTIFY = 13;
+    private static final int REQ_MIRROR = 50;
+    /** The TV's answer to a screen mirror, until Android's capture permission comes back. */
+    private ProyectaClient.Answer mirrorAnswer;
+    private SenderTvs.Tv mirrorTv;
     private static final long POLL_MS = 1500;
 
     private enum Screen { HOME, TV, SENDING, CONTROL, REMOTE }
@@ -188,6 +194,15 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        int ended = MirrorService.State.ended;
+        if (ended != 0 && !MirrorService.State.active) {
+            MirrorService.State.ended = 0;
+            message(getString(ended));
+        }
+        if (screen == Screen.TV) {
+            // The "stop sharing" button follows the mirror
+            showTv();
+        }
         if (screen == Screen.HOME) {
             lookForTvs();
         }
@@ -522,6 +537,18 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
                 ui.tile(getString(R.string.sender_photo), getString(R.string.sender_photo_detail_short),
                         R.drawable.proyecta_ic_camera, SenderUi.GREEN, v -> takePhoto())),
                 SenderUi.matchWidth(ui.dp(16)));
+        column.addView(ui.section(getString(R.string.sender_section_live)));
+        if (MirrorService.State.active) {
+            column.addView(ui.button(getString(R.string.mirror_stop_named,
+                    MirrorService.State.tvName != null ? MirrorService.State.tvName : ""), SenderUi.RED, true,
+                    v -> stopMirror()), SenderUi.matchWidth(ui.dp(12)));
+        }
+        column.addView(ui.pair(
+                ui.tile(getString(R.string.sender_mirror), getString(R.string.sender_mirror_detail),
+                        R.drawable.proyecta_ic_mirror, SenderUi.GREEN, v -> startMirror(MirrorActivity.KIND_SCREEN)),
+                ui.tile(getString(R.string.sender_live_camera), getString(R.string.sender_live_camera_detail),
+                        R.drawable.proyecta_ic_livecam, SenderUi.ORANGE, v -> startMirror(MirrorActivity.KIND_CAMERA))),
+                SenderUi.matchWidth(ui.dp(16)));
         column.addView(ui.section(getString(R.string.sender_section_class)));
         column.addView(ui.pair(
                 ui.tile(getString(R.string.sender_timer), getString(R.string.sender_timer_detail),
@@ -668,6 +695,128 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
         scroll.scrollTo(0, 0);
     }
 
+    // ---- Live video: this phone's screen or camera on the TV ----
+
+    private void startMirror(final String kind) {
+        final SenderTvs.Tv tv = selected;
+        if (tv == null) {
+            return;
+        }
+        if (MirrorService.State.active) {
+            message(getString(R.string.mirror_already));
+            return;
+        }
+        if (kind.equals(MirrorActivity.KIND_CAMERA)) {
+            if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+                message(getString(R.string.live_camera_none));
+                return;
+            }
+            if (needsCamera(PERM_LIVE)) {
+                return;
+            }
+        } else if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            // For the notification with "Dejar de compartir"; asked once, never required
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, PERM_NOTIFY);
+        }
+        message(getString(tv.token.isEmpty() ? R.string.mirror_waiting_tv : R.string.sender_connecting));
+        final String token = tv.token;
+        work.execute(() -> {
+            final ProyectaClient.Answer a = new ProyectaClient(tv.address, tv.port).mirror(prefs.getName(), token, kind);
+            main.post(() -> mirrorAnswered(tv, kind, a));
+        });
+    }
+
+    private void mirrorAnswered(final SenderTvs.Tv tv, final String kind, ProyectaClient.Answer a) {
+        if (a.status == 409 && "streaming".equals(a.state())) {
+            // A computer is on the TV: offer to stop it (the TV approved this phone already)
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.mirror_pc_title)
+                    .setMessage(a.message())
+                    .setPositiveButton(R.string.mirror_pc_stop, (d, w) -> work.execute(() -> {
+                        ProyectaClient.Answer stop = new ProyectaClient(tv.address, tv.port).stopStream(tv.token);
+                        main.post(() -> {
+                            if (stop.ok()) {
+                                startMirror(kind);
+                            } else {
+                                message(stop.status == 403 && "teacher".equals(stop.state())
+                                        ? getString(R.string.sender_stop_pc_teacher)
+                                        : stop.status == 403 ? getString(R.string.mirror_pc_first) : explain(stop));
+                            }
+                        });
+                    }))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return;
+        }
+        if (!a.ok()) {
+            message(explain(a));
+            return;
+        }
+        String token = a.body.optString("token", "");
+        if (!token.isEmpty()) {
+            tv.token = token;
+        }
+        tvs.used(tv, System.currentTimeMillis());
+        prefs.saveTvs(tvs);
+        String tvName = tv.name.isEmpty() ? tv.address : tv.name;
+        if (kind.equals(MirrorActivity.KIND_CAMERA)) {
+            startActivity(new Intent(this, LiveCameraActivity.class)
+                    .putExtra(LiveCameraActivity.EXTRA_ADDRESS, tv.address)
+                    .putExtra(LiveCameraActivity.EXTRA_PORT, a.body.optInt("port", MirrorStream.PORT))
+                    .putExtra(LiveCameraActivity.EXTRA_SESSION, a.body.optString("session"))
+                    .putExtra(LiveCameraActivity.EXTRA_TV_NAME, tvName));
+            return;
+        }
+        mirrorAnswer = a;
+        mirrorTv = tv;
+        android.media.projection.MediaProjectionManager mpm =
+                (android.media.projection.MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        try {
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_MIRROR);
+        } catch (ActivityNotFoundException e) {
+            message(getString(R.string.mirror_capture_failed));
+        }
+    }
+
+    /** Android's "start recording or casting?" came back. */
+    private void mirrorCaptureAllowed(int resultCode, Intent data) {
+        ProyectaClient.Answer a = mirrorAnswer;
+        SenderTvs.Tv tv = mirrorTv;
+        mirrorAnswer = null;
+        mirrorTv = null;
+        if (resultCode != RESULT_OK || data == null || a == null || tv == null) {
+            return;
+        }
+        Intent service = new Intent(this, MirrorService.class)
+                .putExtra(MirrorService.EXTRA_RESULT_CODE, resultCode)
+                .putExtra(MirrorService.EXTRA_RESULT_DATA, data)
+                .putExtra(MirrorService.EXTRA_ADDRESS, tv.address)
+                .putExtra(MirrorService.EXTRA_PORT, a.body.optInt("port", MirrorStream.PORT))
+                .putExtra(MirrorService.EXTRA_SESSION, a.body.optString("session"))
+                .putExtra(MirrorService.EXTRA_TV_NAME, tv.name.isEmpty() ? tv.address : tv.name);
+        if (Build.VERSION.SDK_INT >= 26) {
+            startForegroundService(service);
+        } else {
+            startService(service);
+        }
+        message(getString(R.string.mirror_started));
+        main.postDelayed(() -> {
+            if (screen == Screen.TV) {
+                showTv();
+            }
+        }, 800);
+    }
+
+    private void stopMirror() {
+        startService(new Intent(this, MirrorService.class).setAction(MirrorService.ACTION_STOP));
+        main.postDelayed(() -> {
+            if (screen == Screen.TV) {
+                showTv();
+            }
+        }, 500);
+    }
+
     private void confirmStopPc() {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.sender_stop_pc)
@@ -794,18 +943,28 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (requestCode == PERM_NOTIFY) {
+            // Only for the "stop" notification while mirroring: the mirror works without it
+            return;
+        }
         if (!granted) {
             message(getString(R.string.sender_camera_denied));
         } else if (requestCode == PERM_QR) {
             scanQr();
         } else if (requestCode == PERM_PHOTO) {
             takePhoto();
+        } else if (requestCode == PERM_LIVE) {
+            startMirror(MirrorActivity.KIND_CAMERA);
         }
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_MIRROR) {
+            mirrorCaptureAllowed(resultCode, data);
+            return;
+        }
         if (resultCode != RESULT_OK) {
             return;
         }

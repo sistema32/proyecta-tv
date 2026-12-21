@@ -49,6 +49,9 @@ La misma APK sirve en celulares y tablets, pero ahí se usa para **mostrar algo 
 - La presentación se controla desde el celular con Anterior, Siguiente, Pausa y Terminar. Los botones de volumen también pasan las diapositivas.
 - **Diapositivas del PC:** cuando un computador transmite a la TV con Proyecta, el celular pasa sus diapositivas (necesita haber mostrado algo en esa TV antes, para que la TV lo conozca).
 - **Temporizador y aviso** en la TV, igual que desde el PC.
+- **Compartir pantalla:** todo lo que está en el celular se ve en la TV en vivo (video H.264 de hasta 1280 px; la calidad baja sola si el Wi-Fi no da). Android pide permiso cada vez; se detiene desde la app o la notificación. Aún sin sonido.
+- **Cámara en vivo:** la cámara trasera en video en la TV, para mostrar cómo se escribe en el cuaderno o un experimento, con linterna, enfoque al tocar y «Girar en la TV».
+- **Detener el computador en la TV:** desde «Diapositivas del PC», o al compartir la pantalla cuando un computador está en la TV (salvo en modo profesor).
 - La primera vez, alguien acepta en la TV con el control remoto. Después, el celular usa la clave que le dio la TV y no se vuelve a preguntar. Es el mismo protocolo que usa el PC para mostrar archivos.
 
 ## Diferencias con Moonlight
@@ -135,7 +138,7 @@ GitHub Actions compila el APK de depuración en cada push.
 
 - Proyecta PC: elegir qué monitor transmitir, ícono en la bandeja del sistema e instalador.
 - Funciones del emisor: transmitir una sola ventana, extender la pantalla y transmitir a varias TV a la vez.
-- Voltear la imagen en la TV y mostrar fotos o archivos enviados desde el celular.
+- Sonido al compartir la pantalla del celular (Android 10 o más nuevo).
 - Inicio automático al encender la TV (modo kiosco).
 - Modo "extender" (la TV como segundo monitor) usando una pantalla virtual en el computador.
 

@@ -199,6 +199,19 @@ final class ProyectaClient {
         return request("POST", "/api/v1/keys", o, 3000, 5000);
     }
 
+    /** Asks to show this phone's screen or camera live; the TV may ask on screen first. */
+    Answer mirror(String sender, String token, String kind) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("sender", sender != null ? sender : "");
+            o.put("token", token != null ? token : "");
+            o.put("kind", kind);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        return request("POST", "/api/v1/mirror", o, 3000, 65000);
+    }
+
     /** Stops what a computer is showing on the TV (the TV approved this phone before). */
     Answer stopStream(String token) {
         JSONObject o = new JSONObject();

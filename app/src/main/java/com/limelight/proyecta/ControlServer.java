@@ -27,6 +27,7 @@ import java.util.Locale;
  *                           with the current key from the QR code (?k=...)
  *   GET  /api/v1/info    -> receiver name, id and state (as seen by the requesting PC)
  *   POST /api/v1/cast    -> connect back to the requesting PC and show its screen
+ *   POST /api/v1/mirror  -> a phone shows its screen or camera live (video on TCP 47901)
  *   POST /api/v1/stop    -> stop the current stream ({token} from a phone the TV approved)
  *   POST /api/v1/screen  -> black out or freeze the TV picture (current sender only)
  *   POST /api/v1/config  -> change the TV's settings (administrator PIN or approval on the TV)
@@ -102,6 +103,11 @@ public class ControlServer {
 
         /** A phone sends a slide key for the casting computer. */
         default Response onKeyPress(InetAddress sender, JSONObject request) {
+            return Response.of(404, "error", "Not found");
+        }
+
+        /** A phone asks to show its screen or camera live: {sender, token, kind}. */
+        default Response onMirror(InetAddress sender, JSONObject request) {
             return Response.of(404, "error", "Not found");
         }
     }
@@ -333,6 +339,8 @@ public class ControlServer {
                 response = handler.onKeysWait(sender);
             } else if (path.equals("/api/v1/keys") && method.equals("POST")) {
                 response = handler.onKeyPress(sender, body);
+            } else if (path.equals("/api/v1/mirror") && method.equals("POST")) {
+                response = handler.onMirror(sender, body);
             } else {
                 response = Response.of(404, "error", "Not found");
             }

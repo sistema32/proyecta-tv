@@ -165,6 +165,32 @@ Al llegar a cero la TV muestra «¡Tiempo!» en rojo durante 15 segundos y suena
 
 Lo pueden usar el computador que transmite, el que muestra archivos, o quien tenga un token de «Mostrar archivos». Si no, la TV pregunta en pantalla (solo con el inicio de Proyecta TV abierto) y entrega un `token` nuevo en la respuesta. Responde `200` con `{"state":"ok","timerLeft":…,"message":"…"}`; `/api/v1/info` también trae `overlay`.
 
+## Video en vivo desde un celular (`/api/v1/mirror`)
+
+La pantalla del celular o su cámara, en vivo. Primero se pide permiso por HTTP:
+
+```json
+POST /api/v1/mirror
+{"sender": "Celular de Ana", "token": "<token de /api/v1/show>", "kind": "screen"}
+```
+
+- `kind`: `screen` (la pantalla) o `camera` (cámara de documentos en vivo).
+- Sin `token` válido, la TV pregunta en pantalla y entrega uno, como al mostrar archivos.
+- `200 {"state":"ready","session":"<32 hex>","port":47901,"token"?}`: la sesión vale 2 minutos y solo desde la misma IP.
+- `409 {"state":"streaming"}`: un computador está en la TV. El celular puede detenerlo con `POST /api/v1/stop` y su token, y volver a pedir.
+- `409 {"state":"busy"}`: otro celular o archivos de otro equipo están en pantalla. `409 {"state":"closed"}`: fuera del horario de uso.
+
+Después, el video va por TCP al puerto `47901`: primero `int 0x50524A4D ("PRJM")`, `int 1` (versión) y los 32 caracteres de la sesión; luego cuadros `int largo, byte flags, long tiempo en µs, datos` (big-endian).
+
+| flag | Significado |
+|---|---|
+| `1` CONFIG | SPS y PPS de H.264 (Annex B) |
+| `2` KEY | cuadro clave |
+| `4` FORMAT | `int ancho, int alto, int giro` (0, 90, 180 o 270 grados); va antes del video y cuando el celular gira |
+| `8` END | fin |
+
+La TV no envía nada por esa conexión; la cierra al terminar (Atrás en el control, `POST /api/v1/stop` con el token o desde la página del QR, o cuando un computador empieza a transmitir). `GET /api/v1/info` muestra `"mirror": {"sender", "kind", "mine"}` mientras tanto.
+
 ## Teclas de diapositivas
 
 Las flechas del control remoto (también Anterior/Siguiente, Avanzar/Retroceder y Canal +/−) llegan al computador que transmite como teclas: izquierda, derecha, arriba, abajo, Re Pág y Av Pág. Nada más se puede escribir así, aunque el control del PC desde la TV esté desactivado.

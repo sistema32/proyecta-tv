@@ -96,6 +96,24 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
 
     private ReceiverPrefs receiverPrefs;
     private ControlServer controlServer;
+    private MirrorServer mirrorServer;
+    /** The live video a phone was allowed to send, until its connection arrives. */
+    private PendingMirror pendingMirror;
+
+    private static final class PendingMirror {
+        final String session = MirrorStream.newSession();
+        final String host;
+        final String sender;
+        final String kind;
+        final long expires;
+
+        PendingMirror(String host, String sender, String kind, long now) {
+            this.host = host;
+            this.sender = sender;
+            this.kind = kind;
+            this.expires = now + 120_000;
+        }
+    }
     private ReceiverAdvertiser advertiser;
 
     private TextView nameView;
@@ -241,6 +259,13 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             LimeLog.severe("Unable to start control server: " + e.getMessage());
             controlServer = null;
         }
+        mirrorServer = new MirrorServer(MirrorStream.PORT, this::acceptMirror);
+        try {
+            mirrorServer.start();
+        } catch (java.io.IOException e) {
+            LimeLog.severe("Unable to start mirror server: " + e.getMessage());
+            mirrorServer = null;
+        }
 
         updateName(receiverPrefs.getName());
         refreshAddress();
@@ -331,6 +356,11 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         resetScreensaverTimer();
         // Back from Android's permission screen, for example
         refreshSettings();
+        int mirrored = MirrorActivity.State.takeEndedMinutes();
+        if (mirrored > 0) {
+            usage.minutes(UsageLog.date(System.currentTimeMillis()), mirrored);
+            receiverPrefs.setUsageLog(usage.toJson());
+        }
 
         // Coming back to the foreground while "streaming" means the stream ended
         synchronized (stateLock) {
@@ -397,6 +427,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         }
         if (controlServer != null) {
             controlServer.stop();
+        }
+        if (mirrorServer != null) {
+            mirrorServer.stop();
         }
         try {
             unbindService(serviceConnection);
@@ -618,6 +651,103 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 .putExtra(SlideshowActivity.EXTRA_ACTION, action));
     }
 
+    // ---- Live video from a phone (screen mirroring, live document camera) ----
+
+    @Override
+    public ControlServer.Response onMirror(InetAddress sender, JSONObject request) {
+        final String host = sender.getHostAddress();
+        String kind = request.optString("kind", MirrorActivity.KIND_SCREEN);
+        if (!kind.equals(MirrorActivity.KIND_SCREEN) && !kind.equals(MirrorActivity.KIND_CAMERA)) {
+            return ControlServer.Response.of(400, "error", "kind must be screen or camera");
+        }
+        String name = OverlayState.Change.clean(request.optString("sender", ""));
+        if (name.isEmpty()) {
+            name = host;
+        } else if (name.length() > 64) {
+            name = name.substring(0, 64);
+        }
+        ControlServer.Response closed = outsideSchedule();
+        if (closed != null) {
+            return closed;
+        }
+        if (mirrorServer == null) {
+            return ControlServer.Response.of(503, "error", "Live video is not available on this TV");
+        }
+        synchronized (stateLock) {
+            if (state == State.STREAMING) {
+                // The phone offers to stop the computer first (POST /api/v1/stop with its token)
+                return ControlServer.Response.of(409, "streaming", getString(R.string.mirror_busy_pc,
+                        currentSender != null ? currentSender : ""));
+            }
+            if (state != State.IDLE) {
+                return ControlServer.Response.of(409, "busy", getString(R.string.show_busy_streaming));
+            }
+            if (SlideshowActivity.State.active && !host.equals(SlideshowActivity.State.host)) {
+                return ControlServer.Response.of(409, "busy", getString(R.string.show_busy_other));
+            }
+            if (MirrorActivity.State.active && !host.equals(MirrorActivity.State.host)) {
+                return ControlServer.Response.of(409, "busy", getString(R.string.mirror_busy_other,
+                        MirrorActivity.State.sender));
+            }
+        }
+        String newToken = null;
+        if (receiverPrefs.showTokenSender(request.optString("token", "")) == null) {
+            synchronized (stateLock) {
+                if (!resumed) {
+                    return ControlServer.Response.of(409, "busy", getString(R.string.show_needs_home));
+                }
+            }
+            if (!askOnScreen(getString(R.string.mirror_ask_title),
+                    getString(kind.equals(MirrorActivity.KIND_CAMERA) ? R.string.mirror_ask_camera
+                            : R.string.mirror_ask_screen, name),
+                    getString(R.string.show_accept), getString(R.string.show_reject))) {
+                return ControlServer.Response.of(403, "error", getString(R.string.mirror_rejected));
+            }
+            newToken = receiverPrefs.issueShowToken(name);
+        }
+        PendingMirror p = new PendingMirror(host, name, kind, System.currentTimeMillis());
+        synchronized (stateLock) {
+            pendingMirror = p;
+        }
+        JSONObject o = new JSONObject();
+        try {
+            o.put("state", "ready");
+            o.put("session", p.session);
+            o.put("port", mirrorServer.getPort());
+            if (newToken != null) {
+                o.put("token", newToken);
+            }
+        } catch (JSONException ignored) {}
+        return new ControlServer.Response(200, o);
+    }
+
+    /** The video connection of a phone: kept only for the session handed to that phone. */
+    private boolean acceptMirror(String session, String host, java.net.Socket socket, java.io.DataInputStream in) {
+        final PendingMirror p;
+        synchronized (stateLock) {
+            p = pendingMirror;
+            if (p == null || !p.session.equals(session) || !p.host.equals(host)
+                    || System.currentTimeMillis() > p.expires) {
+                return false;
+            }
+            pendingMirror = null;
+            if (state != State.IDLE) {
+                return false;
+            }
+        }
+        MirrorActivity.State.hand(new MirrorActivity.Incoming(session, host, p.sender, p.kind, socket, in));
+        runOnUiThread(() -> {
+            stopSlideshow();
+            hideScreensaver();
+            closeSettings();
+            startActivity(new Intent(this, MirrorActivity.class)
+                    .putExtra(MirrorActivity.EXTRA_SESSION, session));
+        });
+        usage.cast(UsageLog.date(System.currentTimeMillis()));
+        receiverPrefs.setUsageLog(usage.toJson());
+        return true;
+    }
+
     // ---- Countdown, message and slide keys ----
 
     /**
@@ -788,6 +918,13 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 }
             }
             o.put("overlay", TvOverlay.STATE.toJson(TvOverlay.now()));
+            if (MirrorActivity.State.active) {
+                JSONObject m = new JSONObject();
+                m.put("sender", MirrorActivity.State.sender);
+                m.put("kind", MirrorActivity.State.kind);
+                m.put("mine", sender.getHostAddress().equals(MirrorActivity.State.host));
+                o.put("mirror", m);
+            }
         } catch (JSONException ignored) {}
         return o;
     }
@@ -808,7 +945,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 if (currentSender != null && state != State.IDLE) {
                     o.put("sender", currentSender);
                 }
-                if (state == State.IDLE && SlideshowActivity.State.active) {
+                if (state == State.IDLE && (SlideshowActivity.State.active || MirrorActivity.State.active)) {
                     // Files on screen: the page offers "Stop" too
                     o.put("show", true);
                 }
@@ -1225,6 +1362,17 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         String phone = null;
         synchronized (stateLock) {
             if (state != State.STREAMING) {
+                // A phone showing its screen: it may stop itself, and so may an approved phone
+                if (state == State.IDLE && MirrorActivity.State.active
+                        && (sender.getHostAddress().equals(MirrorActivity.State.host)
+                        || receiverPrefs.showTokenSender(request.optString("token", "")) != null)) {
+                    MirrorActivity.stopCurrent();
+                    ControlServer.Response r = ControlServer.Response.of(200, "idle", null);
+                    try {
+                        r.body.put("stopped", true);
+                    } catch (JSONException ignored) {}
+                    return r;
+                }
                 return ControlServer.Response.of(200, state.name().toLowerCase(java.util.Locale.ROOT), null);
             }
             String host = sender.getHostAddress();
@@ -1266,12 +1414,16 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             streaming = state == State.STREAMING;
         }
         boolean showing = SlideshowActivity.State.active;
-        if (!streaming && !showing) {
+        boolean mirroring = MirrorActivity.State.active;
+        if (!streaming && !showing && !mirroring) {
             return ControlServer.Response.of(200, "idle", null);
         }
         DiagnosticsLog.event("Stopped from the phone page (" + sender.getHostAddress() + ")");
         if (showing) {
             stopSlideshow();
+        }
+        if (mirroring) {
+            MirrorActivity.stopCurrent();
         }
         if (streaming) {
             stopStreamAndWait();
@@ -1531,6 +1683,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 public void run() {
                     pinView.setVisibility(View.GONE);
                     closeSettings();
+                    // A computer takes the screen: a phone showing its screen stops
+                    MirrorActivity.stopCurrent();
                     startActivity(intent);
                 }
             });
