@@ -21,7 +21,7 @@ public sealed class InventoryWindow : DarkDialog
     private readonly TextBlock _summary;
     private List<InventoryRow> _rows = new();
     private readonly Dictionary<string, TvEntry> _entries = new();
-    private static readonly string[] Headers = { "TV", "IP", "Versión", "Estado", "Horario", "Uso 7 días", "" };
+    private static readonly string[] Headers = { "TV", "IP", "Versión", "Estado", "Horario", "Uso 7 días", "Pantalla dividida", "" };
 
     public InventoryWindow(Window owner, Func<IReadOnlyList<TvEntry>> tvs, Version version)
         : base(owner, "Inventario de TVs", 900)
@@ -52,7 +52,8 @@ public sealed class InventoryWindow : DarkDialog
                 var info = await new ReceiverClient(tv.Address, tv.Port).GetInfoAsync(cts.Token);
                 return new InventoryRow(info?.Name ?? tv.Name, tv.Address, info?.Version ?? "anterior a 0.5",
                     Inventory.StateLabel(info?.State, true), Inventory.ScheduleLabel(info?.Schedule),
-                    info?.Usage?.Casts ?? 0, info?.Usage?.Minutes ?? 0, info?.Usage?.Shows ?? 0, tv.LastUsed, true);
+                    info?.Usage?.Casts ?? 0, info?.Usage?.Minutes ?? 0, info?.Usage?.Shows ?? 0, tv.LastUsed, true,
+                    info?.Decoders?.Avc ?? -1);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
             {
@@ -71,7 +72,7 @@ public sealed class InventoryWindow : DarkDialog
         _grid.Children.Clear();
         _grid.RowDefinitions.Clear();
         _grid.ColumnDefinitions.Clear();
-        foreach (var w in new[] { 2.2, 1.3, 1.0, 1.4, 1.4, 1.8, 1.0 })
+        foreach (var w in new[] { 2.2, 1.3, 1.0, 1.4, 1.4, 1.8, 1.1, 1.0 })
         {
             _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w, GridUnitType.Star) });
         }
@@ -100,6 +101,7 @@ public sealed class InventoryWindow : DarkDialog
                 Cell(r.State, r.Online ? Soft : ErrorBrush),
                 Cell(r.Schedule, Soft),
                 Cell(r.Online ? $"{r.Casts} transm., {r.Minutes} min, {r.Shows} present." : "", Soft),
+                Cell(Inventory.SplitLabel(r.Decoders), Soft),
                 configure);
         }
     }

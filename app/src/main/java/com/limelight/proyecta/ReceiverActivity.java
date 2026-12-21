@@ -875,6 +875,10 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             o.put("version", BuildConfig.VERSION_NAME);
             o.put("schedule", receiverPrefs.getSchedule());
             o.put("usage", usageWeek());
+            JSONObject decoders = new JSONObject();
+            decoders.put("avc", VideoDecoders.avc().instances);
+            decoders.put("hevc", VideoDecoders.hevc().instances);
+            o.put("decoders", decoders);
             if (roomCode != null) {
                 o.put("roomCode", roomCode);
             }
@@ -2652,6 +2656,16 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         UsageLog.Day week = usage.total(UsageLog.lastDays(System.currentTimeMillis(), 7));
         line(sb, R.string.diag_usage, getString(R.string.diag_usage_value, week.casts, week.minutes, week.shows));
         String last = DiagnosticsLog.lastEvent();
+        VideoDecoders.Support avc = VideoDecoders.avc();
+        VideoDecoders.Support hevc = VideoDecoders.hevc();
+        boolean busy;
+        synchronized (stateLock) {
+            busy = state != State.IDLE || MirrorActivity.State.active;
+        }
+        String tried = busy ? getString(R.string.diag_decoders_busy)
+                : getString(R.string.diag_decoders_tried, VideoDecoders.tryAtOnce(4));
+        line(sb, R.string.diag_decoders, getString(R.string.diag_decoders_value, avc.instances,
+                avc.maxWidth, avc.maxHeight, hevc.instances, tried));
         line(sb, R.string.diag_last_event, last != null ? last : getString(R.string.diag_none));
         sb.append('\n').append(getString(R.string.diag_requests)).append(":\n");
         List<String> entries = DiagnosticsLog.entries();

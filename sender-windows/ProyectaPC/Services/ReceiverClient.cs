@@ -28,8 +28,16 @@ public sealed class ReceiverInfo
     [JsonPropertyName("schedule")] public string? Schedule { get; set; }
     /// <summary>Use in the last 7 days.</summary>
     [JsonPropertyName("usage")] public UsageInfo? Usage { get; set; }
+    /// <summary>Hardware video decoders the TV declares (split screen needs two).</summary>
+    [JsonPropertyName("decoders")] public DecodersInfo? Decoders { get; set; }
     /// <summary>Countdown and message on the TV.</summary>
     [JsonPropertyName("overlay")] public OverlayInfo? Overlay { get; set; }
+}
+
+public sealed class DecodersInfo
+{
+    [JsonPropertyName("avc")] public int Avc { get; set; }
+    [JsonPropertyName("hevc")] public int Hevc { get; set; }
 }
 
 public sealed class UsageInfo

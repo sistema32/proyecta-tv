@@ -402,4 +402,8 @@ If it says the package conflicts or the signatures differ, the new version was s
     <string name="live_camera_none">This phone has no camera that can be used.</string>
     <string name="live_camera_lost">The camera stopped.</string>
     <string name="live_camera_focus">Focusing…</string>
+    <string name="diag_decoders">Video decoders</string>
+    <string name="diag_decoders_value">H.264: %1$d at once declared (up to %2$dx%3$d) · HEVC: %4$d · %5$s</string>
+    <string name="diag_decoders_tried">%1$d at 1080p opened at once now (split screen needs 2)</string>
+    <string name="diag_decoders_busy">not measured while a video plays</string>
 </resources>

@@ -402,4 +402,8 @@ Si dice que el paquete está en conflicto o que las firmas no coinciden, la vers
     <string name="live_camera_none">Este celular no tiene una cámara que se pueda usar.</string>
     <string name="live_camera_lost">La cámara se detuvo.</string>
     <string name="live_camera_focus">Enfocando…</string>
+    <string name="diag_decoders">Decodificadores de video</string>
+    <string name="diag_decoders_value">H.264: %1$d a la vez según el equipo (hasta %2$dx%3$d) · HEVC: %4$d · %5$s</string>
+    <string name="diag_decoders_tried">%1$d en 1080p abiertos a la vez ahora (la pantalla dividida necesita 2)</string>
+    <string name="diag_decoders_busy">no se mide mientras se reproduce un video</string>
 </resources>

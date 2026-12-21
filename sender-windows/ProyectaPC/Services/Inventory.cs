@@ -4,7 +4,7 @@ namespace ProyectaPC.Services;
 
 /// <summary>One TV of the school as IT sees it: where it is, its version, state and use.</summary>
 public sealed record InventoryRow(string Name, string Address, string Version, string State, string Schedule,
-    int Casts, int Minutes, int Shows, DateTime? LastUsed, bool Online)
+    int Casts, int Minutes, int Shows, DateTime? LastUsed, bool Online, int Decoders = -1)
 {
     /// <summary>Older than this computer's Proyecta (versions are released together).</summary>
     public bool IsOutdated(Version current) =>
@@ -21,6 +21,14 @@ public static class Inventory
         "waiting_approval" => "Esperando aprobación",
         null or "" => "?",
         _ => state,
+    };
+
+    /// <summary>Split screen (two computers at once) needs two hardware decoders; -1 = unknown.</summary>
+    public static string SplitLabel(int decoders) => decoders switch
+    {
+        < 0 => "?",
+        >= 2 => "Posible",
+        _ => "No",
     };
 
     public static string ScheduleLabel(string? schedule)
@@ -44,11 +52,11 @@ public static class Inventory
     public static string ToCsv(IEnumerable<InventoryRow> rows)
     {
         static string Q(string s) => s.Contains(';') || s.Contains('"') || s.Contains('\n') ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
-        var sb = new StringBuilder("TV;IP;Versión;Estado;Horario;Transmisiones (7 días);Minutos (7 días);Presentaciones (7 días);Último uso desde este PC\r\n");
+        var sb = new StringBuilder("TV;IP;Versión;Estado;Horario;Transmisiones (7 días);Minutos (7 días);Presentaciones (7 días);Último uso desde este PC;Pantalla dividida\r\n");
         foreach (var r in rows)
         {
             sb.Append(string.Join(";", Q(r.Name), Q(r.Address), Q(r.Version), Q(r.State), Q(r.Schedule),
-                r.Casts, r.Minutes, r.Shows, r.LastUsed?.ToString("yyyy-MM-dd HH:mm") ?? "")).Append("\r\n");
+                r.Casts, r.Minutes, r.Shows, r.LastUsed?.ToString("yyyy-MM-dd HH:mm") ?? "", SplitLabel(r.Decoders))).Append("\r\n");
         }
         return sb.ToString();
     }
