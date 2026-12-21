@@ -251,7 +251,7 @@ PY
   sleep 1
   adb exec-out screencap -p > "$OUT/show-black.png"
   python3 tools/ci/png_dark.py "$OUT/show-black.png" || fail "Pantalla negra did not black out the TV"
-  # Stop asks first, with "Seguir mostrando" chosen: Detener is to its right
+  # Stop asks first, with "Seguir mostrando" chosen: Detener is to its left
   adb shell input keyevent KEYCODE_BACK
   sleep 1
   for k in DOWN DOWN DOWN; do adb shell input keyevent KEYCODE_DPAD_$k; done
@@ -259,7 +259,7 @@ PY
   sleep 1
   adb exec-out screencap -p > "$OUT/show-stop.png"
   base64 -w 76 "$OUT/show-stop.png" | sed 's/^/SHOW_STOP_PNG:/'
-  adb shell input keyevent KEYCODE_DPAD_RIGHT
+  adb shell input keyevent KEYCODE_DPAD_LEFT
   adb shell input keyevent KEYCODE_DPAD_CENTER
   sleep 2
   if curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"show"'; then
