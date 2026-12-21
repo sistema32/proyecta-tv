@@ -245,4 +245,13 @@ jobs:
 
           Esta versión incluye el APK de depuración porque todavía no hay una clave de firma configurada."
           fi
-          gh release create "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Proyecta ${tag}" --notes "$notes"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            # Published already (e.g. again once the signing key exists): replace the files
+            gh release upload "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes "$notes"
+            if [ ${#release_apks[@]} -gt 0 ]; then
+              gh release delete-asset "$tag" "ProyectaTV-${tag}-debug.apk" --repo "$GITHUB_REPOSITORY" --yes || true
+            fi
+          else
+            gh release create "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Proyecta ${tag}" --notes "$notes"
+          fi
