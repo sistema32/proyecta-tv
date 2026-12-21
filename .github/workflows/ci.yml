@@ -236,7 +236,9 @@ jobs:
           tag="v${PROYECTA_VERSION}"
           notes="Proyecta ${tag}"
           if [ ${#release_apks[@]} -gt 0 ]; then
-            files+=("${release_apks[@]}")
+            # The signed APK, with a name people recognize (the TV's update check takes any non-debug APK)
+            cp "${release_apks[0]}" "dist/ProyectaTV-${tag}.apk"
+            files+=("dist/ProyectaTV-${tag}.apk")
           else
             # No signing key yet: ship the debug APK and say so
             for f in dist/proyecta-tv-debug-apk/*.apk; do cp "$f" "dist/ProyectaTV-${tag}-debug.apk"; done
