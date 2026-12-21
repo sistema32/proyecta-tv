@@ -284,6 +284,20 @@ jobs:
           if (-not (Test-Path $app)) { throw "Proyecta PC not installed" }
           if (-not (Test-Path $sun)) { Get-ChildItem 'C:\Program Files*\Sunshine*' -ErrorAction SilentlyContinue; throw "Sunshine not installed" }
           if (-not (Test-Path C:\ProgramData\Proyecta\sunshine.json)) { throw "No PC-wide Sunshine account" }
+          # Only SYSTEM, administrators and the user who installed may read the account: with it,
+          # Sunshine's API can make Sunshine run commands as administrator
+          $acl = Get-Acl C:\ProgramData\Proyecta\sunshine.json
+          $acl.Access | Format-Table IdentityReference, FileSystemRights, AccessControlType -AutoSize | Out-String | Write-Host
+          $who = $acl.Access | ForEach-Object { $_.IdentityReference.Value }
+          if ($who | Where-Object { $_ -match '\\Users$|Authenticated Users|Everyone|INTERACTIVE' }) { throw "Every user of the PC can read Proyecta's Sunshine account" }
+          $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+          if (-not ($who -contains $me)) { throw "The user who installed ($me) may not use the account" }
+          # IT can allow another (limited) account
+          net user proyecta-ci 'Ci-Passw0rd-123!' /add | Out-Null
+          $p = Start-Process "C:\Program Files\Proyecta\ProyectaPC.exe" -ArgumentList '--allow-user', "$env:COMPUTERNAME\proyecta-ci" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "--allow-user failed" }
+          $who = (Get-Acl C:\ProgramData\Proyecta\sunshine.json).Access | ForEach-Object { $_.IdentityReference.Value }
+          if (-not ($who -contains "$env:COMPUTERNAME\proyecta-ci")) { throw "--allow-user did not allow the account: $who" }
           sc.exe query SunshineService
           Select-String -Path "C:\Program Files\Sunshine\config\sunshine.conf" -Pattern 'system_tray|origin_web_ui_allowed|keyboard|mouse'
           $ready = $false

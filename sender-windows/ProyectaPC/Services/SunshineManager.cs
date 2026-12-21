@@ -289,8 +289,10 @@ public sealed class SunshineManager
         var user = "proyecta";
         var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 
+        // This Windows user may use the account afterwards, even without administrator rights
         var code = await RunElevatedAsync("--setup", user, password,
-            _settings.AllowRemoteInput ? "input-on" : "input-off");
+            _settings.AllowRemoteInput ? "input-on" : "input-off",
+            System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? "");
         if (code != 0)
         {
             return false;
@@ -311,7 +313,7 @@ public sealed class SunshineManager
     /// <summary>
     /// Runs inside the elevated "--setup" process. Returns a process exit code.
     /// </summary>
-    public static int ApplySetup(string user, string password, bool allowInput)
+    public static int ApplySetup(string user, string password, bool allowInput, string? allow)
     {
         var exe = FindExecutable();
         var config = ConfigFile();
@@ -348,7 +350,7 @@ public sealed class SunshineManager
         });
 
         AddFirewallRules(exe);
-        MachineCredentials.Save(user, password);
+        MachineCredentials.Save(user, password, string.IsNullOrEmpty(allow) ? null : allow);
 
         RunHidden("sc.exe", $"start {ServiceName}", wait: true);
         return 0;
@@ -359,7 +361,7 @@ public sealed class SunshineManager
     /// the same setup as the Configurar button, with a new random password, so nobody has to
     /// press anything. Returns a process exit code.
     /// </summary>
-    public static int InstallerSetup()
+    public static int InstallerSetup(string? allow)
     {
         // The service may still be starting after Sunshine's own installer
         for (var i = 0; i < 30 && FindExecutable() == null; i++)
@@ -367,7 +369,7 @@ public sealed class SunshineManager
             Thread.Sleep(500);
         }
         var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-        return ApplySetup("proyecta", password, allowInput: false);
+        return ApplySetup("proyecta", password, allowInput: false, allow);
     }
 
     /// <summary>

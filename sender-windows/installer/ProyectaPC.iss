@@ -59,9 +59,13 @@ Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: s
 #ifdef SunshineInstaller
 Filename: "msiexec.exe"; Parameters: "/i ""{tmp}\sunshine-installer.msi"" /qn /norestart"; StatusMsg: "Instalando el motor de transmisión…"; \
     Flags: waituntilterminated runhidden; Check: WillInstallSunshine; AfterInstall: RememberSunshineIsOurs
-Filename: "{app}\ProyectaPC.exe"; Parameters: "--installer-setup"; StatusMsg: "Preparando la transmisión…"; \
+Filename: "{app}\ProyectaPC.exe"; Parameters: "--installer-setup {code:OriginalUserSid}"; StatusMsg: "Preparando la transmisión…"; \
     Flags: waituntilterminated runhidden; Check: WillInstallSunshine
 #endif
+; Only administrators and the user who installed may read Proyecta's Sunshine account (0.6 and
+; 0.7 let every user of the PC read it); runs on updates too
+Filename: "{app}\ProyectaPC.exe"; Parameters: "--installer-secure {code:OriginalUserSid}"; \
+    Flags: waituntilterminated runhidden
 Filename: "{app}\ProyectaPC.exe"; Description: "{cm:LaunchProgram,Proyecta}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
@@ -71,6 +75,7 @@ const
 
 var
   SunshineWasThere: Boolean;
+  OriginalSid: String;
 
 function SunshineExe(): String;
 begin
@@ -96,6 +101,38 @@ begin
       Exec(Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code);
   end;
   Result := True;
+end;
+
+// The SID of the Windows user who started Setup (before the administrator prompt), or ''
+function OriginalUserSid(Param: String): String;
+var
+  Code, P: Integer;
+  F: String;
+  Lines: AnsiString;
+begin
+  if OriginalSid = '' then
+  begin
+    OriginalSid := '-';
+    F := ExpandConstant('{tmp}\sid.txt');
+    if ExecAsOriginalUser(ExpandConstant('{cmd}'), '/C whoami /user /fo csv /nh > "' + F + '"', '',
+        SW_HIDE, ewWaitUntilTerminated, Code) and LoadStringFromFile(F, Lines) then
+    begin
+      P := Pos('"S-1-', Lines);
+      if P > 0 then
+      begin
+        OriginalSid := Copy(String(Lines), P + 1, Length(Lines));
+        P := Pos('"', OriginalSid);
+        if P > 0 then
+          OriginalSid := Copy(OriginalSid, 1, P - 1)
+        else
+          OriginalSid := '-';
+      end;
+    end;
+  end;
+  if OriginalSid = '-' then
+    Result := ''
+  else
+    Result := OriginalSid;
 end;
 
 function WillInstallSunshine(): Boolean;

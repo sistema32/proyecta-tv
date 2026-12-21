@@ -14,15 +14,32 @@ public partial class App : Application
         var args = e.Args;
 
         // Elevated helpers, started by this same app through the administrator prompt
-        if (args.Length == 4 && args[0] == "--setup")
+        if (args.Length is 4 or 5 && args[0] == "--setup")
         {
-            Shutdown(SunshineManager.ApplySetup(args[1], args[2], args[3] == "input-on"));
+            Shutdown(SunshineManager.ApplySetup(args[1], args[2], args[3] == "input-on", args.Length == 5 ? args[4] : null));
             return;
         }
         // Run by Proyecta's installer and uninstaller, which are already elevated
-        if (args.Length == 1 && args[0] == "--installer-setup")
+        // The installer passes the SID of the Windows user who ran it, who may use Proyecta's
+        // Sunshine account afterwards
+        if (args.Length is 1 or 2 && args[0] == "--installer-setup")
         {
-            Shutdown(SunshineManager.InstallerSetup());
+            Shutdown(SunshineManager.InstallerSetup(args.Length == 2 ? args[1] : null));
+            return;
+        }
+        // Run by the installer on every install or update (closes the access 0.6 and 0.7 left
+        // open), and by IT: ProyectaPC.exe --allow-user "SALA3\\profesor" (as administrator)
+        if (args.Length is 1 or 2 && args[0] is "--allow-user" or "--installer-secure")
+        {
+            AttachConsole(-1);
+            var ok = MachineCredentials.Allow(args.Length == 2 ? args[1] : null);
+            if (args[0] == "--allow-user")
+            {
+                Console.WriteLine();
+                Console.WriteLine(ok ? "Listo: ese usuario puede usar Proyecta en este PC."
+                    : "No se pudo: falta configurar Proyecta, el usuario no existe o falta ejecutar como administrador.");
+            }
+            Shutdown(ok || args[0] == "--installer-secure" ? 0 : 1);
             return;
         }
         if (args.Length >= 1 && args[0] == "--installer-uninstall")

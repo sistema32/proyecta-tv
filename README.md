@@ -92,7 +92,7 @@ La misma APK sirve en celulares y tablets, pero ahí se usa para **mostrar algo 
 
 Otras funciones de Proyecta PC:
 - Muestra el nombre de la red y avisa si Windows la trata como **pública** (bloquea la búsqueda de TVs), con un botón para cambiarla a privada.
-- Al configurar Sunshine agrega reglas de firewall limitadas a la red local. La cuenta de Sunshine que usa Proyecta sirve para todos los usuarios de Windows del computador.
+- Al configurar Sunshine agrega reglas de firewall limitadas a la red local. La cuenta de Sunshine que usa Proyecta solo la pueden usar los administradores, quien instaló Proyecta y quien presionó **Configurar** con permiso de administrador: con ella se podría hacer que Sunshine ejecute programas como administrador, así que una cuenta limitada (por ejemplo, de estudiantes) no la recibe. TI puede autorizar otra cuenta con `ProyectaPC.exe --allow-user "SALA3\profesor"` (como administrador).
 - Para TI: `ProyectaPC.exe --sunshine-status` termina con código 0 si Sunshine está instalado, funcionando y listo para Proyecta. El instalador acepta `/VERYSILENT` para instalar en muchos equipos.
 - **Menú → Elegir la pantalla que se muestra** cuando el computador tiene dos monitores.
 - **Menú → Diagnóstico**: revisa Sunshine, firewall, perfil de red y cada TV, con un botón para copiar el informe.
