@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Proyecta: a screen with an arrow going into it (tools/icons/make_icons.py draws the same in PNG) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M33,34 H75 A5,5 0 0 1 80,39 V65 A5,5 0 0 1 75,70 H33 A5,5 0 0 1 28,65 V39 A5,5 0 0 1 33,34 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5.5"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M46.25,75.5 H61.75 A2.25,2.25 0 0 1 61.75,80 H46.25 A2.25,2.25 0 0 1 46.25,75.5 Z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M45.5,60.5 L62.5,43.5 M51.5,43.5 L62.5,43.5 L62.5,54.5"
+        android:strokeColor="#FFFFD166"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

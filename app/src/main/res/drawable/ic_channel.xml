@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Logo of the app's channel on the Android TV home screen -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/ic_launcher_background"/>
-    <item android:drawable="@drawable/ic_lime_layer"
-          android:bottom="10dp"
-          android:left="10dp"
-          android:right="10dp"
-          android:top="10dp"
-        />
+    <item android:drawable="@drawable/proyecta_launcher_bg"/>
+    <item android:drawable="@drawable/proyecta_launcher_fg"/>
 </layer-list>
