@@ -1,5 +1,5 @@
 ; Inno Setup script for Proyecta PC. Built by CI:
-;   iscc /DAppVersion=0.5.1 /DSourceExe=..\..\publish\ProyectaPC.exe /DSunshineInstaller=..\..\sunshine-installer.msi ProyectaPC.iss
+;   iscc /DAppVersion=0.6.0 /DSourceExe=..\..\publish\ProyectaPC.exe /DSunshineInstaller=..\..\sunshine-installer.msi ProyectaPC.iss
 ; Installs for the whole PC (one administrator prompt) and, when CI passes SunshineInstaller,
 ; also installs and configures Sunshine silently, so people install one program and never see it.
 
