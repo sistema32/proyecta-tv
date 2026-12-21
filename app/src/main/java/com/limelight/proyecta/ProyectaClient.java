@@ -231,6 +231,14 @@ final class ProyectaClient {
             c.setConnectTimeout(connectMs);
             c.setReadTimeout(readMs);
             if (body != null) {
+                if (!body.has("device")) {
+                    // The TV remembers phones only as long as its "phones accepted" setting says
+                    try {
+                        body.put("device", "phone");
+                    } catch (JSONException ignored) {
+                        // cannot happen
+                    }
+                }
                 byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
                 c.setDoOutput(true);
                 c.setFixedLengthStreamingMode(bytes.length);

@@ -161,7 +161,6 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private String lastError;
     private String currentSender;
     private String currentPin;
-    private String screenMode = StreamHooks.MODE_LIVE;
 
     // A second computer waiting for the person at the TV to accept it
     private String pendingHost;
@@ -219,6 +218,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         super.onCreate(savedInstanceState);
         UiHelper.setLocale(this);
         setContentView(R.layout.activity_receiver);
+        // The menu on top of a stream asks whether the teacher decides
+        StreamMenu.teacher = teacher;
         UiHelper.notifyNewRootView(this);
 
         // A receiver sitting on a wall should not let the TV go to sleep
@@ -369,7 +370,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 streamingHost = null;
                 SlideKeys.reset();
                 streamEnded();
-                screenMode = StreamHooks.MODE_LIVE;
+                StreamHooks.screenMode = StreamHooks.MODE_LIVE;
                 stateLock.notifyAll();
             }
             if (state == State.IDLE) {
@@ -470,7 +471,11 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         }
 
         String newToken = null;
-        if (receiverPrefs.showTokenSender(show.token) == null) {
+        final boolean phone = "phone".equals(request.optString("device", ""));
+        // Adding files to what this sender is already showing is not something new
+        final boolean known = show.append ? receiverPrefs.showTokenSender(show.token) != null
+                : receiverPrefs.startTokenSender(show.token) != null;
+        if (!known) {
             // First time for this computer: someone in the room accepts with the remote
             synchronized (stateLock) {
                 if (!resumed) {
@@ -482,7 +487,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                     getString(R.string.show_accept), getString(R.string.show_reject))) {
                 return ControlServer.Response.of(403, "error", getString(R.string.show_rejected));
             }
-            newToken = receiverPrefs.issueShowToken(show.sender);
+            newToken = phone ? receiverPrefs.issuePhoneToken(show.sender) : receiverPrefs.issueShowToken(show.sender);
         }
 
         ShowSession session = new ShowSession(host, show, new File(getCacheDir(), "show"),
@@ -691,7 +696,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             }
         }
         String newToken = null;
-        if (receiverPrefs.showTokenSender(request.optString("token", "")) == null) {
+        if (receiverPrefs.startTokenSender(request.optString("token", "")) == null) {
             synchronized (stateLock) {
                 if (!resumed) {
                     return ControlServer.Response.of(409, "busy", getString(R.string.show_needs_home));
@@ -703,7 +708,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                     getString(R.string.show_accept), getString(R.string.show_reject))) {
                 return ControlServer.Response.of(403, "error", getString(R.string.mirror_rejected));
             }
-            newToken = receiverPrefs.issueShowToken(name);
+            // Only phones show their screen or camera live
+            newToken = receiverPrefs.issuePhoneToken(name);
         }
         PendingMirror p = new PendingMirror(host, name, kind, System.currentTimeMillis());
         synchronized (stateLock) {
@@ -783,7 +789,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             refusal[0] = ControlServer.Response.of(403, "error", getString(R.string.overlay_rejected));
             return null;
         }
-        return receiverPrefs.issueShowToken(sender);
+        return "phone".equals(request.optString("device", "")) ? receiverPrefs.issuePhoneToken(sender)
+                : receiverPrefs.issueShowToken(sender);
     }
 
     @Override
@@ -897,7 +904,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                         o.put("lastError", lastError);
                     }
                     if (state == State.STREAMING) {
-                        o.put("screen", screenMode);
+                        o.put("screen", StreamHooks.screenMode);
                     }
                     if (SlideshowActivity.State.active) {
                         JSONObject show = new JSONObject();
@@ -1449,7 +1456,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             if (streamingHost != null && !streamingHost.equals(sender.getHostAddress())) {
                 return ControlServer.Response.of(403, "error", "Only the current sender can change the screen");
             }
-            screenMode = mode;
+            StreamHooks.screenMode = mode;
         }
         Intent intent = new Intent(StreamHooks.ACTION_SCREEN);
         intent.setPackage(getPackageName());
@@ -1677,7 +1684,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             synchronized (stateLock) {
                 state = State.STREAMING;
                 streamingHost = host;
-                screenMode = StreamHooks.MODE_LIVE;
+                StreamHooks.screenMode = StreamHooks.MODE_LIVE;
                 streamStartedAt = System.currentTimeMillis();
                 usage.cast(UsageLog.date(streamStartedAt));
                 receiverPrefs.setUsageLog(usage.toJson());
@@ -1771,7 +1778,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 streamingHost = null;
                 SlideKeys.reset();
                 streamEnded();
-                screenMode = StreamHooks.MODE_LIVE;
+                StreamHooks.screenMode = StreamHooks.MODE_LIVE;
             }
         }
     }
@@ -2097,6 +2104,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 String.valueOf(pairedComputerCount()), true, this::showDevicesDialog);
         p.row(getString(R.string.pref_takeover), null,
                 takeoverLabel(receiverPrefs.getTakeoverPolicy()), true, this::showTakeoverDialog);
+        p.row(getString(R.string.pref_phone_trust), getString(R.string.pref_phone_trust_hint),
+                phoneTrustLabels()[receiverPrefs.getPhoneTrust().ordinal()], true, this::showPhoneTrustDialog);
         p.row(getString(R.string.pref_schedule), getString(R.string.pref_schedule_hint), scheduleLabel(), true,
                 this::showScheduleDialog);
 
@@ -2235,6 +2244,26 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             default:
                 return getString(R.string.takeover_ask);
         }
+    }
+
+    private String[] phoneTrustLabels() {
+        return new String[]{
+                getString(R.string.phone_trust_ask),
+                getString(R.string.phone_trust_day),
+                getString(R.string.phone_trust_always),
+        };
+    }
+
+    private void showPhoneTrustDialog() {
+        final ReceiverPrefs.PhoneTrust[] values = ReceiverPrefs.PhoneTrust.values();
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.pref_phone_trust)
+                .setSingleChoiceItems(phoneTrustLabels(), receiverPrefs.getPhoneTrust().ordinal(), (dialog, which) -> {
+                    receiverPrefs.setPhoneTrust(values[which]);
+                    dialog.dismiss();
+                    showSettingsDialog();
+                })
+                .show();
     }
 
     private void showTakeoverDialog() {

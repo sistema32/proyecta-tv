@@ -99,6 +99,8 @@ public class MirrorActivity extends Activity {
     private TextureView view;
     private TextView caption;
     private TvOverlay tvOverlay;
+    private StreamMenu menu;
+    private StreamMenu.Cover cover;
     private Surface surface;
     private Incoming link;
     private volatile boolean closing;
@@ -177,7 +179,10 @@ public class MirrorActivity extends Activity {
         lp.bottomMargin = 36;
         root.addView(caption, lp);
         setContentView(root);
+        cover = new StreamMenu.Cover(this);
         tvOverlay = TvOverlay.attach(this);
+        menu = new StreamMenu(this);
+        StreamMenu.hint(this);
 
         final Incoming l = link;
         Thread t = new Thread(() -> run(l), "Proyecta mirror");
@@ -210,7 +215,10 @@ public class MirrorActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+        if (menu != null && menu.onKey(event, this::fillMenu)) {
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
             end();
             return true;
         }
@@ -218,10 +226,44 @@ public class MirrorActivity extends Activity {
     }
 
     @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (menu != null && menu.onKey(event, this::fillMenu)) {
+            return true;
+        }
+        return super.onKeyUp(keyCode, event);
+    }
+
+    /** Continue, freeze, black or stop: the picture keeps arriving underneath a freeze or black. */
+    private void fillMenu() {
+        menu.clear();
+        menu.add(R.string.stream_menu_continue, () -> { });
+        final boolean frozen = StreamHooks.MODE_FREEZE.equals(cover.mode());
+        final boolean black = StreamHooks.MODE_BLACK.equals(cover.mode());
+        menu.add(frozen ? R.string.stream_menu_live : R.string.stream_menu_freeze, () -> {
+            if (frozen) {
+                cover.live();
+            } else {
+                cover.freeze(view.isAvailable() ? view.getBitmap() : null);
+            }
+        });
+        menu.add(black ? R.string.stream_menu_show : R.string.stream_menu_black, () -> {
+            if (black) {
+                cover.live();
+            } else {
+                cover.black();
+            }
+        });
+        menu.addStop(this::end);
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
         closing = true;
         main.removeCallbacksAndMessages(null);
+        if (menu != null) {
+            menu.dismiss();
+        }
         if (tvOverlay != null) {
             tvOverlay.detach();
         }

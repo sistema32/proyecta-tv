@@ -44,6 +44,12 @@ public class StreamHooks {
     public static final String MODE_BLACK = "black";
     public static final String MODE_FREEZE = "freeze";
 
+    /**
+     * What the TV shows of the computer now (live, black or freeze), set by the computer or by
+     * the menu on the TV, and reported in /api/v1/info so the computer's buttons follow it.
+     */
+    public static volatile String screenMode = MODE_LIVE;
+
     /** How long the takeover question stays on screen before it counts as "no". */
     public static final int APPROVAL_TIMEOUT_MS = 30000;
 
@@ -54,6 +60,7 @@ public class StreamHooks {
     private final ImageView frozenFrame;
     private AlertDialog approvalDialog;
     private final TvOverlay tvOverlay;
+    private final StreamMenu menu;
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
@@ -93,6 +100,12 @@ public class StreamHooks {
         register(activity, receiver, filter);
         // Countdown and message, above the black / frozen picture
         tvOverlay = TvOverlay.attach(activity);
+        menu = new StreamMenu(activity);
+        handler.postDelayed(() -> {
+            if (!activity.isFinishing()) {
+                StreamMenu.hint(activity);
+            }
+        }, 2500);
     }
 
     /**
@@ -100,6 +113,10 @@ public class StreamHooks {
      * Proyecta on that computer collects them. True when the key was taken.
      */
     public boolean onKey(android.view.KeyEvent event) {
+        // OK, Menu and Back open the menu instead of ending the stream at once
+        if (menu.onKey(event, this::fillMenu)) {
+            return true;
+        }
         String key = SlideKeys.keyFor(event.getKeyCode());
         if (key == null || !SlideKeys.hasListener(null)) {
             return false;
@@ -114,8 +131,19 @@ public class StreamHooks {
         return true;
     }
 
+    private void fillMenu() {
+        menu.clear();
+        menu.add(R.string.stream_menu_continue, () -> { });
+        menu.add(MODE_FREEZE.equals(screenMode) ? R.string.stream_menu_live : R.string.stream_menu_freeze,
+                () -> setMode(MODE_FREEZE.equals(screenMode) ? MODE_LIVE : MODE_FREEZE));
+        menu.add(MODE_BLACK.equals(screenMode) ? R.string.stream_menu_show : R.string.stream_menu_black,
+                () -> setMode(MODE_BLACK.equals(screenMode) ? MODE_LIVE : MODE_BLACK));
+        menu.addStop(activity::finish);
+    }
+
     public void release() {
         handler.removeCallbacksAndMessages(null);
+        menu.dismiss();
         tvOverlay.detach();
         if (approvalDialog != null && approvalDialog.isShowing()) {
             approvalDialog.dismiss();
@@ -137,6 +165,7 @@ public class StreamHooks {
     // ---- Black / freeze ----
 
     private void setMode(String mode) {
+        screenMode = MODE_BLACK.equals(mode) || MODE_FREEZE.equals(mode) ? mode : MODE_LIVE;
         if (MODE_BLACK.equals(mode)) {
             frozenFrame.setImageDrawable(null);
             overlay.setVisibility(View.VISIBLE);

@@ -430,4 +430,11 @@ public sealed class ReceiverClient
                "bloqueando la comunicación entre equipos (aislamiento de clientes, común en Wi-Fi de colegios). " +
                "Prueba con la red cableada o pide a TI que permita la comunicación entre equipos.";
     }
+
+    /// <summary>
+    /// The screen mode (live, black, freeze) every TV showing this computer reports, or null when
+    /// there are none or they differ: then the computer's buttons keep what it set itself.
+    /// </summary>
+    public static string? CommonScreen(IReadOnlyCollection<string> screens) =>
+        screens.Count > 0 && screens.All(s => s == screens.First()) ? screens.First() : null;
 }

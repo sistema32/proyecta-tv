@@ -46,3 +46,15 @@ public class ShowCacheClientTests
         File.Delete(path);
     }
 }
+
+public class CommonScreenTests
+{
+    [Fact]
+    public void FollowsTheTvsWhenTheyAgree()
+    {
+        Assert.Equal("freeze", ProyectaPC.Services.ReceiverClient.CommonScreen(new[] { "freeze" }));
+        Assert.Equal("black", ProyectaPC.Services.ReceiverClient.CommonScreen(new[] { "black", "black" }));
+        Assert.Null(ProyectaPC.Services.ReceiverClient.CommonScreen(new[] { "black", "live" }));
+        Assert.Null(ProyectaPC.Services.ReceiverClient.CommonScreen(Array.Empty<string>()));
+    }
+}

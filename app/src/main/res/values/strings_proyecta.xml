@@ -406,4 +406,25 @@ If it says the package conflicts or the signatures differ, the new version was s
     <string name="diag_decoders_value">H.264: %1$d at once declared (up to %2$dx%3$d) · HEVC: %4$d · %5$s</string>
     <string name="diag_decoders_tried">%1$d at 1080p opened at once now (split screen needs 2)</string>
     <string name="diag_decoders_busy">not measured while a video plays</string>
+    <string name="pref_phone_trust">Accepted phones</string>
+    <string name="pref_phone_trust_hint">How long the TV remembers a phone someone accepted with the remote</string>
+    <string name="phone_trust_ask">Ask every time</string>
+    <string name="phone_trust_day">Remember until the end of the day</string>
+    <string name="phone_trust_always">Remember always</string>
+    <string name="stream_menu_title">Options</string>
+    <string name="stream_menu_hint">OK or Back: options (freeze, black screen, stop)</string>
+    <string name="stream_menu_continue">Continue</string>
+    <string name="stream_menu_freeze">Freeze picture</string>
+    <string name="stream_menu_live">Back to the live picture</string>
+    <string name="stream_menu_black">Black screen</string>
+    <string name="stream_menu_show">Show the picture</string>
+    <string name="stream_menu_pause">Pause</string>
+    <string name="stream_menu_resume">Resume</string>
+    <string name="stream_menu_stop">Stop</string>
+    <string name="stream_menu_stop_teacher">Stop (the teacher decides)</string>
+    <string name="stream_menu_teacher_decides">Teacher mode is on: only the teacher can stop what is shown.</string>
+    <string name="stream_menu_stop_title">Stop?</string>
+    <string name="stream_menu_stop_message">The TV stops showing this and goes back to its home screen.</string>
+    <string name="stream_menu_stop_yes">Stop</string>
+    <string name="stream_menu_keep">Keep showing</string>
 </resources>

@@ -406,4 +406,25 @@ Si dice que el paquete está en conflicto o que las firmas no coinciden, la vers
     <string name="diag_decoders_value">H.264: %1$d a la vez según el equipo (hasta %2$dx%3$d) · HEVC: %4$d · %5$s</string>
     <string name="diag_decoders_tried">%1$d en 1080p abiertos a la vez ahora (la pantalla dividida necesita 2)</string>
     <string name="diag_decoders_busy">no se mide mientras se reproduce un video</string>
+    <string name="pref_phone_trust">Celulares aceptados</string>
+    <string name="pref_phone_trust_hint">Cuánto recuerda la TV un celular que alguien aceptó con el control remoto</string>
+    <string name="phone_trust_ask">Preguntar cada vez</string>
+    <string name="phone_trust_day">Recordar hasta el final del día</string>
+    <string name="phone_trust_always">Recordar siempre</string>
+    <string name="stream_menu_title">Opciones</string>
+    <string name="stream_menu_hint">OK o Atrás: opciones (congelar, pantalla negra, detener)</string>
+    <string name="stream_menu_continue">Continuar</string>
+    <string name="stream_menu_freeze">Congelar imagen</string>
+    <string name="stream_menu_live">Volver a la imagen en vivo</string>
+    <string name="stream_menu_black">Pantalla negra</string>
+    <string name="stream_menu_show">Mostrar la imagen</string>
+    <string name="stream_menu_pause">Pausar</string>
+    <string name="stream_menu_resume">Reanudar</string>
+    <string name="stream_menu_stop">Detener</string>
+    <string name="stream_menu_stop_teacher">Detener (lo decide el profesor)</string>
+    <string name="stream_menu_teacher_decides">El modo profesor está activo: solo el profesor puede detener lo que se muestra.</string>
+    <string name="stream_menu_stop_title">¿Detener?</string>
+    <string name="stream_menu_stop_message">La TV deja de mostrar esto y vuelve a la pantalla de inicio.</string>
+    <string name="stream_menu_stop_yes">Detener</string>
+    <string name="stream_menu_keep">Seguir mostrando</string>
 </resources>

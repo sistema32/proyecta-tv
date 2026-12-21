@@ -40,6 +40,8 @@ import java.util.List;
  */
 public class SlideshowActivity extends Activity {
     private TvOverlay tvOverlay;
+    private StreamMenu menu;
+    private StreamMenu.Cover cover;
     public static final String ACTION_CONTROL = "org.proyectatv.receiver.SHOW_CONTROL";
     public static final String EXTRA_ACTION = "action";
     static final String EXTRA_PATHS = "paths";
@@ -150,7 +152,10 @@ public class SlideshowActivity extends Activity {
         lp.bottomMargin = 36;
         root.addView(caption, lp);
         setContentView(root);
+        cover = new StreamMenu.Cover(this);
         tvOverlay = TvOverlay.attach(this);
+        menu = new StreamMenu(this);
+        StreamMenu.hint(this);
 
         buildSlides(0);
         if (slides.isEmpty()) {
@@ -267,6 +272,10 @@ public class SlideshowActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        // OK, Menu and Back open the menu (pause, black, stop) instead of ending at once
+        if (menu != null && menu.onKey(event, this::fillMenu)) {
+            return true;
+        }
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_MEDIA_NEXT:
@@ -278,7 +287,6 @@ public class SlideshowActivity extends Activity {
             case KeyEvent.KEYCODE_PAGE_UP:
                 move(-1, false);
                 return true;
-            case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
                 setPaused(!paused);
@@ -481,7 +489,34 @@ public class SlideshowActivity extends Activity {
     }
 
     @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (menu != null && menu.onKey(event, this::fillMenu)) {
+            return true;
+        }
+        return super.onKeyUp(keyCode, event);
+    }
+
+    /** Continue, pause or resume, black, stop. */
+    private void fillMenu() {
+        menu.clear();
+        menu.add(R.string.stream_menu_continue, () -> { });
+        menu.add(paused ? R.string.stream_menu_resume : R.string.stream_menu_pause, () -> setPaused(!paused));
+        final boolean black = StreamHooks.MODE_BLACK.equals(cover.mode());
+        menu.add(black ? R.string.stream_menu_show : R.string.stream_menu_black, () -> {
+            if (black) {
+                cover.live();
+            } else {
+                cover.black();
+            }
+        });
+        menu.addStop(this::finish);
+    }
+
+    @Override
     protected void onDestroy() {
+        if (menu != null) {
+            menu.dismiss();
+        }
         super.onDestroy();
         if (tvOverlay != null) {
             tvOverlay.detach();

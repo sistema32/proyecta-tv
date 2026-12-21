@@ -197,6 +197,16 @@ PY
   echo "info while mirroring: $(cat "$OUT/info-mirror.json")"
   grep -q '"mirror":{' "$OUT/info-mirror.json" || { cat "$OUT/mirror.log"; fail "The TV is not showing the phone"; }
   adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q "MirrorActivity" || fail "The phone screen is not on the TV"
+  # Back opens the menu over the phone's picture instead of ending it; "Congelar imagen" is second
+  adb shell input keyevent KEYCODE_BACK
+  sleep 1
+  adb exec-out screencap -p > "$OUT/mirror-menu.png"
+  base64 -w 76 "$OUT/mirror-menu.png" | sed 's/^/MIRROR_MENU_PNG:/'
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"mirror":{' || fail "Back ended the phone's picture instead of opening the menu"
+  adb shell input keyevent KEYCODE_DPAD_DOWN
+  adb shell input keyevent KEYCODE_DPAD_CENTER
+  sleep 1
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"mirror":{' || fail "Freezing ended the phone's picture"
   wait "$mirror_pid" || { cat "$OUT/mirror.log"; fail "Sending the phone screen failed"; }
   cat "$OUT/mirror.log"
   sleep 3
@@ -229,8 +239,33 @@ PY
   sleep 2
   adb exec-out screencap -p > "$OUT/phone-send.png"
   base64 -w 76 "$OUT/phone-send.png" | sed 's/^/PHONE_SEND_PNG:/'
+  # The menu on the TV: Continuar, Pausar, Pantalla negra, Detener
   adb shell input keyevent KEYCODE_BACK
+  sleep 1
+  adb exec-out screencap -p > "$OUT/show-menu.png"
+  base64 -w 76 "$OUT/show-menu.png" | sed 's/^/SHOW_MENU_PNG:/'
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"show"' || fail "Back ended the files instead of opening the menu"
+  adb shell input keyevent KEYCODE_DPAD_DOWN
+  adb shell input keyevent KEYCODE_DPAD_DOWN
+  adb shell input keyevent KEYCODE_DPAD_CENTER
+  sleep 1
+  adb exec-out screencap -p > "$OUT/show-black.png"
+  python3 tools/ci/png_dark.py "$OUT/show-black.png" || fail "Pantalla negra did not black out the TV"
+  # Stop asks first, with "Seguir mostrando" chosen: Detener is to its right
+  adb shell input keyevent KEYCODE_BACK
+  sleep 1
+  for k in DOWN DOWN DOWN; do adb shell input keyevent KEYCODE_DPAD_$k; done
+  adb shell input keyevent KEYCODE_DPAD_CENTER
+  sleep 1
+  adb exec-out screencap -p > "$OUT/show-stop.png"
+  base64 -w 76 "$OUT/show-stop.png" | sed 's/^/SHOW_STOP_PNG:/'
+  adb shell input keyevent KEYCODE_DPAD_RIGHT
+  adb shell input keyevent KEYCODE_DPAD_CENTER
   sleep 2
+  if curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info | grep -q '"show"'; then
+    fail "Detener in the TV menu did not end the files"
+  fi
+  echo "TV menu passed"
   echo "Phone to TV passed"
 fi
 

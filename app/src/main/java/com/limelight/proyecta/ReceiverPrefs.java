@@ -66,6 +66,10 @@ public class ReceiverPrefs {
     private static final String KEY_PC_HISTORY = "pc_history";
     private static final String KEY_PC_FORGOTTEN = "pc_forgotten";
     private static final String KEY_SHOW_TOKENS = "show_tokens";
+    /** When each phone's key was given ({token: millis}); computers' keys are not listed. */
+    private static final String KEY_PHONE_TOKENS = "phone_token_issued";
+    private static final String KEY_PHONE_TRUST = "phone_trust";
+    private static final String KEY_TOKENS_V2 = "show_tokens_v2";
     private static final String KEY_ADMIN_HASH = "admin_pin_hash";
     private static final String KEY_ADMIN_SALT = "admin_pin_salt";
 
@@ -212,6 +216,11 @@ public class ReceiverPrefs {
     // ---- Computers allowed to show files without asking (after the first approval) ----
 
     private org.json.JSONObject showTokens() {
+        if (!prefs.getBoolean(KEY_TOKENS_V2, false)) {
+            // Keys from 0.6 and older do not say whether they went to a phone, so a phone accepted
+            // back then would be remembered forever: everyone is asked once more instead
+            prefs.edit().putString(KEY_SHOW_TOKENS, "{}").putBoolean(KEY_TOKENS_V2, true).apply();
+        }
         try {
             return new org.json.JSONObject(prefs.getString(KEY_SHOW_TOKENS, "{}"));
         } catch (org.json.JSONException e) {
@@ -232,13 +241,116 @@ public class ReceiverPrefs {
         return token;
     }
 
-    /** The computer a key was given to, or null when the key is unknown. */
+    /** The computer a key was given to, or null when the key is unknown or has run out. */
     public synchronized String showTokenSender(String token) {
+        return tokenSender(token, false);
+    }
+
+    /**
+     * Like {@link #showTokenSender}, for starting something new on the TV (files, a phone's
+     * screen or camera): with "ask every time" a phone's key never skips the question.
+     */
+    public synchronized String startTokenSender(String token) {
+        return tokenSender(token, true);
+    }
+
+    private String tokenSender(String token, boolean forStart) {
         if (token == null || !token.matches("[0-9a-f]{48}")) {
             return null;
         }
         String sender = showTokens().optString(token, "");
-        return sender.isEmpty() ? null : sender;
+        if (sender.isEmpty()) {
+            return null;
+        }
+        long issued = phoneTokens().optLong(token, -1);
+        if (issued >= 0 && !phoneKeyValid(getPhoneTrust(), issued, System.currentTimeMillis(), forStart,
+                java.util.TimeZone.getDefault())) {
+            return null;
+        }
+        return sender;
+    }
+
+    // ---- Phones accepted on the TV ----
+
+    /** How long the TV remembers a phone someone accepted with the remote. */
+    public enum PhoneTrust { ASK, DAY, ALWAYS }
+
+    public PhoneTrust getPhoneTrust() {
+        try {
+            return PhoneTrust.valueOf(prefs.getString(KEY_PHONE_TRUST, PhoneTrust.DAY.name()));
+        } catch (IllegalArgumentException e) {
+            return PhoneTrust.DAY;
+        }
+    }
+
+    public void setPhoneTrust(PhoneTrust trust) {
+        prefs.edit().putString(KEY_PHONE_TRUST, trust.name()).apply();
+    }
+
+    /**
+     * Whether a phone's key, given at {@code issued}, still counts at {@code now}. "Until the end
+     * of the day" ends at midnight on the TV's clock. With "ask every time" the key still serves
+     * what the phone does during the day (stop, slide keys), but never starts something new.
+     */
+    static boolean phoneKeyValid(PhoneTrust trust, long issued, long now, boolean forStart, java.util.TimeZone zone) {
+        if (trust == PhoneTrust.ALWAYS) {
+            return true;
+        }
+        if (trust == PhoneTrust.ASK && forStart) {
+            return false;
+        }
+        return now >= issued && sameDay(issued, now, zone);
+    }
+
+    static boolean sameDay(long a, long b, java.util.TimeZone zone) {
+        java.util.Calendar ca = java.util.Calendar.getInstance(zone);
+        ca.setTimeInMillis(a);
+        java.util.Calendar cb = java.util.Calendar.getInstance(zone);
+        cb.setTimeInMillis(b);
+        return ca.get(java.util.Calendar.YEAR) == cb.get(java.util.Calendar.YEAR)
+                && ca.get(java.util.Calendar.DAY_OF_YEAR) == cb.get(java.util.Calendar.DAY_OF_YEAR);
+    }
+
+    private org.json.JSONObject phoneTokens() {
+        try {
+            return new org.json.JSONObject(prefs.getString(KEY_PHONE_TOKENS, "{}"));
+        } catch (org.json.JSONException e) {
+            return new org.json.JSONObject();
+        }
+    }
+
+    /**
+     * Gives a phone a key, which lasts as the "phones accepted" setting says. Keys of other days
+     * are dropped here (unless phones are remembered always), so the list does not grow.
+     */
+    public synchronized String issuePhoneToken(String sender) {
+        String token = issueShowToken(sender);
+        long now = System.currentTimeMillis();
+        org.json.JSONObject issued = phoneTokens();
+        org.json.JSONObject tokens = showTokens();
+        if (getPhoneTrust() != PhoneTrust.ALWAYS) {
+            java.util.List<String> old = new java.util.ArrayList<>();
+            for (java.util.Iterator<String> it = issued.keys(); it.hasNext(); ) {
+                String t = it.next();
+                if (!sameDay(issued.optLong(t, 0), now, java.util.TimeZone.getDefault())) {
+                    old.add(t);
+                }
+            }
+            for (String t : old) {
+                issued.remove(t);
+                tokens.remove(t);
+            }
+        }
+        try {
+            issued.put(token, now);
+        } catch (org.json.JSONException ignored) {
+            // cannot happen
+        }
+        prefs.edit()
+                .putString(KEY_PHONE_TOKENS, issued.toString())
+                .putString(KEY_SHOW_TOKENS, tokens.toString())
+                .apply();
+        return token;
     }
 
     /** Forgetting a computer also takes away its key for showing files. */

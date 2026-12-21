@@ -82,6 +82,8 @@ public partial class MainWindow : Window
         };
 
         _teacherTimer.Tick += async (_, _) => await PollTeacherAsync();
+        _castTimer.Tick += async (_, _) => await RefreshCastingStateAsync();
+        _castTimer.Start();
         Loaded += async (_, _) =>
         {
             UpdateFooter();
@@ -177,6 +179,10 @@ public partial class MainWindow : Window
 
     private TvEntry? _teacherTv;
     private readonly DispatcherTimer _teacherTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    /// <summary>While casting: notices the TV's own menu (freeze, black, stop) within seconds.</summary>
+    private readonly DispatcherTimer _castTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private bool _refreshingCast;
+    private bool _screenChanging;
     private TeacherRequestWindow? _teacherAsk;
     private bool _teacherPolling;
 
@@ -473,6 +479,7 @@ public partial class MainWindow : Window
             return;
         }
         var target = _screenMode == mode ? "live" : mode;
+        _screenChanging = true;
         var errors = new List<string>();
         var anyOk = false;
         foreach (var tv in _castingTo.ToList())
@@ -491,6 +498,7 @@ public partial class MainWindow : Window
         {
             _screenMode = target;
         }
+        _screenChanging = false;
         if (errors.Count > 0)
         {
             MessageBox.Show(this, string.Join("\n\n", errors), "Proyecta", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -1268,11 +1276,25 @@ public partial class MainWindow : Window
     /// <summary>Notices when a stream was ended from a TV (Back on the remote).</summary>
     private async Task RefreshCastingStateAsync()
     {
-        if (_castingTo.Count == 0 || _busy)
+        if (_castingTo.Count == 0 || _busy || _refreshingCast)
         {
             return;
         }
+        _refreshingCast = true;
+        try
+        {
+            await RefreshCastingStateOnceAsync();
+        }
+        finally
+        {
+            _refreshingCast = false;
+        }
+    }
+
+    private async Task RefreshCastingStateOnceAsync()
+    {
         var changed = false;
+        var screens = new List<string>();
         foreach (var tv in _castingTo.ToList())
         {
             try
@@ -1280,6 +1302,7 @@ public partial class MainWindow : Window
                 var info = await new ReceiverClient(tv.Address, tv.Port).GetInfoAsync();
                 if (info?.State == "streaming")
                 {
+                    screens.Add(info.Screen ?? "live");
                     continue;
                 }
             }
@@ -1288,6 +1311,13 @@ public partial class MainWindow : Window
                 // Gone: no longer showing this computer
             }
             _castingTo.RemoveAll(c => SameTv(c, tv));
+            changed = true;
+        }
+        // Frozen or blacked out with the TV's remote: the buttons here follow, when every TV agrees
+        var screen = ReceiverClient.CommonScreen(screens);
+        if (screen != null && screen != _screenMode && !_busy && !_screenChanging)
+        {
+            _screenMode = screen;
             changed = true;
         }
         if (changed)
