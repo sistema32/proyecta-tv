@@ -247,32 +247,17 @@ jobs:
 
       - name: Download Sunshine for the installer
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          # The release Proyecta was tested with (SunshineManager.TestedVersion), checked against
-          # the SHA-256 that GitHub records for the file
-          $tag = (Select-String -Path sender-windows/ProyectaPC/Services/SunshineManager.cs -Pattern 'TestedVersion = "(.+?)"').Matches[0].Groups[1].Value
-          $headers = @{ Authorization = "Bearer $env:GH_TOKEN" }
-          $release = $null
-          try { $release = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/LizardByte/Sunshine/releases/tags/$tag" } catch { }
-          if (-not $release) {
-            # LizardByte deletes old pre-releases: show what exists so TestedVersion can be updated
-            Write-Host "Sunshine $tag is gone. Recent releases:"
-            Invoke-RestMethod -Headers $headers "https://api.github.com/repos/LizardByte/Sunshine/releases?per_page=15" |
-              ForEach-Object { Write-Host "  $($_.tag_name) prerelease=$($_.prerelease) $($_.published_at)" }
-            $latest = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/LizardByte/Sunshine/releases/latest"
-            Write-Host "  latest stable: $($latest.tag_name)"
-            throw "Update SunshineManager.TestedVersion"
-          }
-          $release.assets | ForEach-Object { Write-Host "  $($_.name) $($_.size) $($_.digest)" }
-          $asset = $release.assets | Where-Object { $_.name -like '*windows*amd64*installer.msi' } | Select-Object -First 1
-          if (-not $asset) { throw "No Windows x64 installer in Sunshine $tag" }
-          Invoke-WebRequest $asset.browser_download_url -OutFile sunshine-installer.msi
+          # The exact file pinned in sunshine.lock, by its direct link (no API rate limit) and SHA-256
+          $lock = @{}
+          Get-Content sender-windows/installer/sunshine.lock | Where-Object { $_ -match '^(\w+)=(.+)$' } | ForEach-Object { $lock[$Matches[1]] = $Matches[2].Trim() }
+          $tested = (Select-String -Path sender-windows/ProyectaPC/Services/SunshineManager.cs -Pattern 'TestedVersion = "(.+?)"').Matches[0].Groups[1].Value
+          if ($tested -ne $lock.tag) { throw "sunshine.lock has $($lock.tag) but TestedVersion is $tested" }
+          $url = "https://github.com/LizardByte/Sunshine/releases/download/$($lock.tag)/$($lock.file)"
+          Invoke-WebRequest $url -OutFile sunshine-installer.msi
           $hash = (Get-FileHash sunshine-installer.msi -Algorithm SHA256).Hash.ToLower()
-          Write-Host "Sunshine $tag $($asset.name) sha256:$hash"
-          if (-not $asset.digest) { throw "GitHub has no digest for $($asset.name)" }
-          if ($asset.digest -ne "sha256:$hash") { throw "Sunshine installer digest mismatch: $($asset.digest)" }
+          Write-Host "Sunshine $($lock.tag) $($lock.file) sha256:$hash"
+          if ($hash -ne $lock.sha256) { throw "Sunshine installer does not match sunshine.lock" }
 
       - name: Build installer
         shell: pwsh

@@ -163,36 +163,30 @@ public sealed class SunshineManager
         using var http = new HttpClient();
         http.DefaultRequestHeaders.UserAgent.ParseAdd("ProyectaPC/0.1");
 
-        progress.Report($"Buscando Sunshine {TestedVersion}…");
-        GithubRelease? release;
+        var arm = RuntimeInformation.OSArchitecture == Architecture.Arm64;
+        // The tested release by its direct link: no GitHub API call, whose limit (60 an hour
+        // per address) a school behind one public IP can reach
+        var (tag, fileName, url) = (TestedVersion, TestedInstaller(arm), TestedInstallerUrl(arm));
+        var target = Path.Combine(Path.GetTempPath(), fileName);
+        progress.Report($"Descargando Sunshine {tag}…");
         try
         {
-            release = await http.GetFromJsonAsync<GithubRelease>(
-                $"https://api.github.com/repos/LizardByte/Sunshine/releases/tags/{TestedVersion}", ct);
+            await DownloadAsync(http, url, target, ct);
         }
         catch (HttpRequestException)
         {
-            // The tested release was removed: fall back to the latest one
-            release = await http.GetFromJsonAsync<GithubRelease>(
-                "https://api.github.com/repos/LizardByte/Sunshine/releases/latest", ct);
-        }
-        if (release == null)
-        {
-            throw new InvalidOperationException("No se pudo leer la versión de Sunshine a instalar.");
-        }
-
-        var arm = RuntimeInformation.OSArchitecture == Architecture.Arm64;
-        var name = PickInstaller(release.Assets.Select(a => a.Name), arm);
-        var asset = release.Assets.FirstOrDefault(a => a.Name == name)
-                    ?? throw new InvalidOperationException(
-                        "No se encontró el instalador de Windows en la versión " + release.TagName + ".");
-
-        var target = Path.Combine(Path.GetTempPath(), asset.Name);
-        progress.Report($"Descargando Sunshine {release.TagName}…");
-        await using (var src = await http.GetStreamAsync(asset.DownloadUrl, ct))
-        await using (var dst = File.Create(target))
-        {
-            await src.CopyToAsync(dst, ct);
+            // The tested release was removed: fall back to the latest stable one
+            progress.Report("Buscando la última versión de Sunshine…");
+            var release = await http.GetFromJsonAsync<GithubRelease>(
+                              "https://api.github.com/repos/LizardByte/Sunshine/releases/latest", ct)
+                          ?? throw new InvalidOperationException("No se pudo leer la versión de Sunshine a instalar.");
+            var name = PickInstaller(release.Assets.Select(a => a.Name), arm);
+            var asset = release.Assets.FirstOrDefault(a => a.Name == name)
+                        ?? throw new InvalidOperationException(
+                            "No se encontró el instalador de Windows en la versión " + release.TagName + ".");
+            target = Path.Combine(Path.GetTempPath(), asset.Name);
+            progress.Report($"Descargando Sunshine {release.TagName}…");
+            await DownloadAsync(http, asset.DownloadUrl, target, ct);
         }
 
         progress.Report("Instalando Sunshine (acepta el permiso de administrador)…");
@@ -203,6 +197,20 @@ public sealed class SunshineManager
         {
             throw new InvalidOperationException("La instalación de Sunshine no se completó.");
         }
+    }
+
+    /// <summary>The installer file of <see cref="TestedVersion"/> for this processor.</summary>
+    public static string TestedInstaller(bool arm64) =>
+        arm64 ? "Sunshine-Windows-ARM64-installer.msi" : "Sunshine-Windows-AMD64-installer.msi";
+
+    public static string TestedInstallerUrl(bool arm64) =>
+        $"https://github.com/LizardByte/Sunshine/releases/download/{TestedVersion}/{TestedInstaller(arm64)}";
+
+    private static async Task DownloadAsync(HttpClient http, string url, string target, CancellationToken ct)
+    {
+        await using var src = await http.GetStreamAsync(url, ct);
+        await using var dst = File.Create(target);
+        await src.CopyToAsync(dst, ct);
     }
 
     /// <summary>

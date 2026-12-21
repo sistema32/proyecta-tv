@@ -1,0 +1,5 @@
+# The Sunshine release bundled in Proyecta PC's installer. Keep tag in step with
+# SunshineManager.TestedVersion, and use a stable release (LizardByte deletes old pre-releases).
+tag=v2026.914.233613
+file=Sunshine-Windows-AMD64-installer.msi
+sha256=1d7fed8beecd5889dc7ff14cf9f42d6d38f37c3066c13c6c2a5f4e91847e0ccf

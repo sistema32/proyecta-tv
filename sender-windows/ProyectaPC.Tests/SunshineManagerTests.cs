@@ -156,4 +156,20 @@ public class SunshineClientsTests
 
         Assert.Null(SunshineManager.PickInstaller(new[] { "sunshine.AppImage" }, arm64: false));
     }
+
+    [Fact]
+    public void TestedReleaseMatchesTheInstallerLock()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir != null && !File.Exists(Path.Combine(dir, "installer", "sunshine.lock")))
+        {
+            dir = Path.GetDirectoryName(dir);
+        }
+        Assert.NotNull(dir);
+        var lockText = File.ReadAllText(Path.Combine(dir!, "installer", "sunshine.lock"));
+        Assert.Contains("tag=" + SunshineManager.TestedVersion + "\n", lockText.Replace("\r", ""));
+        Assert.Contains("file=" + SunshineManager.TestedInstaller(arm64: false) + "\n", lockText.Replace("\r", ""));
+        Assert.EndsWith(SunshineManager.TestedVersion + "/Sunshine-Windows-AMD64-installer.msi",
+            SunshineManager.TestedInstallerUrl(arm64: false));
+    }
 }
