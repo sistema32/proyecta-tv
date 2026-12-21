@@ -1,6 +1,7 @@
 package com.limelight.proyecta;
 
 import android.content.Context;
+import android.os.Build;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.net.wifi.WifiManager;
@@ -55,11 +56,18 @@ final class TvFinder {
             return;
         }
         WifiManager wifi = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
-        if (wifi != null) {
-            // Some phones drop multicast answers while the screen is on Wi-Fi power saving
-            multicastLock = wifi.createMulticastLock("proyecta-find");
-            multicastLock.setReferenceCounted(false);
-            multicastLock.acquire();
+        // Some phones drop multicast answers while on Wi-Fi power saving. Up to Android 13 the lock
+        // helps; from Android 14 NsdManager takes care of it, and the permission is only declared
+        // up to 13 (see the manifest), so asking for the lock there throws.
+        if (wifi != null && Build.VERSION.SDK_INT < 34) {
+            try {
+                multicastLock = wifi.createMulticastLock("proyecta-find");
+                multicastLock.setReferenceCounted(false);
+                multicastLock.acquire();
+            } catch (SecurityException e) {
+                LimeLog.warning("No multicast lock: " + e.getMessage());
+                multicastLock = null;
+            }
         }
         nsd = (NsdManager) context.getSystemService(Context.NSD_SERVICE);
         if (nsd == null) {
