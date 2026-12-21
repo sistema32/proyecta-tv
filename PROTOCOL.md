@@ -84,7 +84,13 @@ El botón «Detener» de la página del QR: termina la transmisión o la present
 
 ## `POST /api/v1/stop`
 
-Detiene la transmisión. Solo lo acepta desde la IP que está transmitiendo (si no, responde `403`).
+Detiene la transmisión. La aceptan:
+
+- la IP que está transmitiendo;
+- en modo profesor, el computador del profesor;
+- un celular que la TV ya aprobó, con `{"token": "<token de /api/v1/show>"}` en el cuerpo (como la página del QR, para liberar la TV). En modo profesor responde `403 {"state":"teacher"}`: decide el profesor.
+
+Si no, responde `403`. Cuando detiene una transmisión responde `200 {"state":"idle","stopped":true}`.
 
 ## `POST /api/v1/screen`
 

@@ -62,6 +62,18 @@ public class ProyectaClientTest {
         }
 
         @Override
+        public ControlServer.Response onStop(InetAddress sender, JSONObject request) {
+            if (!request.optString("token").equals("key")) {
+                return ControlServer.Response.of(403, "error", null);
+            }
+            ControlServer.Response r = ControlServer.Response.of(200, "idle", null);
+            try {
+                r.body.put("stopped", true);
+            } catch (JSONException ignored) {}
+            return r;
+        }
+
+        @Override
         public ControlServer.Response onScreen(InetAddress sender, JSONObject request) {
             return ControlServer.Response.of(404, "error", null);
         }
@@ -175,6 +187,16 @@ public class ProyectaClientTest {
         assertEquals(300, b.body.optInt("timerLeft"));
         assertEquals("", b.body.optString("message"));
         assertEquals(400, client.overlay("Ana", "key", 99999, null, 60).status);
+    }
+
+    @Test
+    public void phoneStopsTheComputerWithItsToken() {
+        ProyectaClient.Answer a = client.stopStream("key");
+        assertEquals(200, a.status);
+        assertEquals("idle", a.state());
+        assertTrue(a.body.optBoolean("stopped"));
+        assertEquals(403, client.stopStream("other").status);
+        assertEquals(403, client.stopStream(null).status);
     }
 
     @Test

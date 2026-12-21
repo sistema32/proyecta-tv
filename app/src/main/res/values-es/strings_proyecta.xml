@@ -354,4 +354,11 @@
     <string name="update_failed_detail">%1$s
 
 Si dice que el paquete está en conflicto o que las firmas no coinciden, la versión nueva se firmó con otra clave: instálala a mano.</string>
+    <string name="sender_stop_pc">Detener el computador en la TV</string>
+    <string name="sender_stop_pc_detail">La TV deja de mostrar el computador que está transmitiendo. Quien transmitía puede volver a hacerlo.</string>
+    <string name="sender_stop_pc_yes">Detener</string>
+    <string name="sender_stop_pc_done">La TV dejó de mostrar el computador.</string>
+    <string name="sender_stop_pc_nothing">Ningún computador está transmitiendo a la TV.</string>
+    <string name="sender_stop_pc_teacher">El modo profesor está activo: solo el profesor puede detenerlo.</string>
+    <string name="stop_teacher_decides">El modo profesor está activo: solo el profesor puede detener el computador en la TV.</string>
 </resources>

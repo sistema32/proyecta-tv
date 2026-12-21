@@ -32,6 +32,10 @@ final class ProyectaClient {
             return status >= 200 && status < 300;
         }
 
+        String state() {
+            return body.optString("state", "");
+        }
+
         /** The TV's own explanation, when it gives one. */
         String message() {
             return body.optString("message", "");
@@ -193,6 +197,17 @@ final class ProyectaClient {
             throw new IllegalStateException(e);
         }
         return request("POST", "/api/v1/keys", o, 3000, 5000);
+    }
+
+    /** Stops what a computer is showing on the TV (the TV approved this phone before). */
+    Answer stopStream(String token) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("token", token != null ? token : "");
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        return request("POST", "/api/v1/stop", o, 3000, 15000);
     }
 
     private Answer request(String method, String path, JSONObject body, int connectMs, int readMs) {

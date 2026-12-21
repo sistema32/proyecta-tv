@@ -658,12 +658,50 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
         column.addView(ui.pair(prev, next), SenderUi.matchWidth(ui.dp(12)));
         TextView up = ui.button(getString(R.string.sender_page_up), SenderUi.VALUE, false, v -> sendKey("pageup"));
         TextView down = ui.button(getString(R.string.sender_page_down), SenderUi.VALUE, false, v -> sendKey("pagedown"));
-        column.addView(ui.pair(up, down), SenderUi.matchWidth(ui.dp(20)));
+        column.addView(ui.pair(up, down), SenderUi.matchWidth(ui.dp(12)));
+        column.addView(ui.button(getString(R.string.sender_stop_pc), SenderUi.RED, false, v -> confirmStopPc()),
+                SenderUi.matchWidth(ui.dp(20)));
 
         column.addView(ui.note(getString(selected.token.isEmpty() ? R.string.sender_pc_slides_first
                 : R.string.sender_pc_slides_hint), R.drawable.proyecta_ic_slides), SenderUi.matchWidth(0));
         next.requestFocus();
         scroll.scrollTo(0, 0);
+    }
+
+    private void confirmStopPc() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.sender_stop_pc)
+                .setMessage(R.string.sender_stop_pc_detail)
+                .setPositiveButton(R.string.sender_stop_pc_yes, (d, w) -> stopPc())
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void stopPc() {
+        final SenderTvs.Tv tv = selected;
+        if (tv == null) {
+            return;
+        }
+        final String token = tv.token;
+        work.execute(() -> {
+            ProyectaClient.Answer a = new ProyectaClient(tv.address, tv.port).stopStream(token);
+            main.post(() -> {
+                if (screen != Screen.REMOTE) {
+                    return;
+                }
+                String msg;
+                if (a.ok()) {
+                    msg = getString(a.body.optBoolean("stopped") ? R.string.sender_stop_pc_done : R.string.sender_stop_pc_nothing);
+                } else if (a.status == 403 && "teacher".equals(a.state())) {
+                    msg = getString(R.string.sender_stop_pc_teacher);
+                } else if (a.status == 403) {
+                    msg = getString(R.string.sender_pc_slides_first);
+                } else {
+                    msg = explain(a);
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            });
+        });
     }
 
     private void sendKey(final String key) {

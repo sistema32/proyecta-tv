@@ -1217,18 +1217,39 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
 
     @Override
     public ControlServer.Response onStop(InetAddress sender) {
+        return onStop(sender, new JSONObject());
+    }
+
+    @Override
+    public ControlServer.Response onStop(InetAddress sender, JSONObject request) {
+        String phone = null;
         synchronized (stateLock) {
             if (state != State.STREAMING) {
                 return ControlServer.Response.of(200, state.name().toLowerCase(java.util.Locale.ROOT), null);
             }
-            // Only the PC that is being shown may stop it (or, in teacher mode, the teacher's)
-            if (streamingHost != null && !streamingHost.equals(sender.getHostAddress())
-                    && !teacher.isTeacher(sender.getHostAddress(), System.currentTimeMillis())) {
-                return ControlServer.Response.of(403, "error", "Only the current sender can stop the stream");
+            String host = sender.getHostAddress();
+            long now = System.currentTimeMillis();
+            // The PC that is being shown may stop it, and in teacher mode the teacher's. A phone the
+            // TV approved (show token) may free the TV too, like the QR page, unless a teacher decides.
+            if (streamingHost != null && !streamingHost.equals(host) && !teacher.isTeacher(host, now)) {
+                phone = receiverPrefs.showTokenSender(request.optString("token", ""));
+                if (phone == null) {
+                    return ControlServer.Response.of(403, "error", "Only the current sender can stop the stream");
+                }
+                if (teacher.isActive(now)) {
+                    return ControlServer.Response.of(403, "teacher", getString(R.string.stop_teacher_decides));
+                }
             }
         }
+        if (phone != null) {
+            DiagnosticsLog.event("Stopped from the phone " + phone + " (" + sender.getHostAddress() + ")");
+        }
         stopStreamAndWait();
-        return ControlServer.Response.of(200, "idle", null);
+        ControlServer.Response r = ControlServer.Response.of(200, "idle", null);
+        try {
+            r.body.put("stopped", true);
+        } catch (JSONException ignored) {}
+        return r;
     }
 
     /**

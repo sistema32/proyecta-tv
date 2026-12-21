@@ -354,4 +354,11 @@
     <string name="update_failed_detail">%1$s
 
 If it says the package conflicts or the signatures differ, the new version was signed with another key: install it by hand.</string>
+    <string name="sender_stop_pc">Stop the computer on the TV</string>
+    <string name="sender_stop_pc_detail">The TV stops showing the computer that is casting now. Whoever was casting can cast again.</string>
+    <string name="sender_stop_pc_yes">Stop</string>
+    <string name="sender_stop_pc_done">The TV stopped showing the computer.</string>
+    <string name="sender_stop_pc_nothing">No computer is casting to the TV.</string>
+    <string name="sender_stop_pc_teacher">Teacher mode is on: only the teacher can stop it.</string>
+    <string name="stop_teacher_decides">Teacher mode is on: only the teacher can stop the computer on the TV.</string>
 </resources>

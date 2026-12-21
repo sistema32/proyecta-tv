@@ -27,7 +27,7 @@ import java.util.Locale;
  *                           with the current key from the QR code (?k=...)
  *   GET  /api/v1/info    -> receiver name, id and state (as seen by the requesting PC)
  *   POST /api/v1/cast    -> connect back to the requesting PC and show its screen
- *   POST /api/v1/stop    -> stop the current stream
+ *   POST /api/v1/stop    -> stop the current stream ({token} from a phone the TV approved)
  *   POST /api/v1/screen  -> black out or freeze the TV picture (current sender only)
  *   POST /api/v1/config  -> change the TV's settings (administrator PIN or approval on the TV)
  *   POST /api/v1/show    -> ask to show files (pictures, PDF, videos); approval on the TV the first time
@@ -55,6 +55,10 @@ public class ControlServer {
         JSONObject onStatus(String key);
         Response onCast(InetAddress sender, JSONObject request);
         Response onStop(InetAddress sender);
+        /** {"token"} lets a phone the TV already approved stop what a PC shows. */
+        default Response onStop(InetAddress sender, JSONObject request) {
+            return onStop(sender);
+        }
         Response onScreen(InetAddress sender, JSONObject request);
         Response onConfig(InetAddress sender, JSONObject request);
 
@@ -306,7 +310,7 @@ public class ControlServer {
             } else if (path.equals("/api/v1/cast") && method.equals("POST")) {
                 response = handler.onCast(sender, body);
             } else if (path.equals("/api/v1/stop") && method.equals("POST")) {
-                response = handler.onStop(sender);
+                response = handler.onStop(sender, body);
             } else if (path.equals("/api/v1/screen") && method.equals("POST")) {
                 response = handler.onScreen(sender, body);
             } else if (path.equals("/api/v1/config") && method.equals("POST")) {
