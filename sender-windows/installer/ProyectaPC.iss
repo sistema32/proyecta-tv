@@ -1,5 +1,5 @@
 ; Inno Setup script for Proyecta PC. Built by CI:
-;   iscc /DAppVersion=0.5.1 /DSourceExe=..\..\publish\ProyectaPC.exe /DSunshineInstaller=..\..\sunshine-installer.exe ProyectaPC.iss
+;   iscc /DAppVersion=0.5.1 /DSourceExe=..\..\publish\ProyectaPC.exe /DSunshineInstaller=..\..\sunshine-installer.msi ProyectaPC.iss
 ; Installs for the whole PC (one administrator prompt) and, when CI passes SunshineInstaller,
 ; also installs and configures Sunshine silently, so people install one program and never see it.
 
@@ -44,7 +44,7 @@ Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "ProyectaPC.exe"; Flags: ign
 Source: "..\..\LICENSE.txt"; DestDir: "{app}\licencias"; DestName: "GPL-3.0.txt"; Flags: ignoreversion
 Source: "TERCEROS.txt"; DestDir: "{app}\licencias"; Flags: ignoreversion
 #ifdef SunshineInstaller
-Source: "{#SunshineInstaller}"; DestDir: "{tmp}"; DestName: "sunshine-installer.exe"; Flags: deleteafterinstall; Check: WillInstallSunshine
+Source: "{#SunshineInstaller}"; DestDir: "{tmp}"; DestName: "sunshine-installer.msi"; Flags: deleteafterinstall; Check: WillInstallSunshine
 #endif
 
 [Icons]
@@ -57,7 +57,7 @@ Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: s
 
 [Run]
 #ifdef SunshineInstaller
-Filename: "{tmp}\sunshine-installer.exe"; Parameters: "/S"; StatusMsg: "Instalando el motor de transmisión…"; \
+Filename: "msiexec.exe"; Parameters: "/i ""{tmp}\sunshine-installer.msi"" /qn /norestart"; StatusMsg: "Instalando el motor de transmisión…"; \
     Flags: waituntilterminated runhidden; Check: WillInstallSunshine; AfterInstall: RememberSunshineIsOurs
 Filename: "{app}\ProyectaPC.exe"; Parameters: "--installer-setup"; StatusMsg: "Preparando la transmisión…"; \
     Flags: waituntilterminated runhidden; Check: WillInstallSunshine
@@ -100,7 +100,9 @@ end;
 
 function WillInstallSunshine(): Boolean;
 begin
-  Result := not SunshineWasThere;
+  // The bundled Sunshine is the x64 one; an ARM PC gets the ARM one from the app's
+  // "Instalar Sunshine" button instead
+  Result := (not SunshineWasThere) and not IsArm64();
 end;
 
 procedure RememberSunshineIsOurs();
@@ -113,20 +115,14 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Owns: Cardinal;
   Code: Integer;
-  Dir: String;
 begin
   if CurUninstallStep = usUninstall then
   begin
-    Exec(ExpandConstant('{app}\ProyectaPC.exe'), '--installer-uninstall', '', SW_HIDE, ewWaitUntilTerminated, Code);
     if RegQueryDWordValue(HKLM64, OwnKey, 'OwnsSunshine', Owns) and (Owns = 1) then
-    begin
-      Dir := ExtractFileDir(SunshineExe());
-      // _?= makes Sunshine's uninstaller run in place, so this waits until it is done
-      if FileExists(Dir + '\Uninstall.exe') then
-        Exec(Dir + '\Uninstall.exe', '/S _?=' + Dir, '', SW_HIDE, ewWaitUntilTerminated, Code);
-      // Sunshine keeps its settings (and Proyecta's account) unless told otherwise: they were ours
-      DelTree(Dir, True, True, True);
-    end;
+      // Also uninstalls the Sunshine this installer put there, and deletes its settings
+      Exec(ExpandConstant('{app}\ProyectaPC.exe'), '--installer-uninstall remove-sunshine', '', SW_HIDE, ewWaitUntilTerminated, Code)
+    else
+      Exec(ExpandConstant('{app}\ProyectaPC.exe'), '--installer-uninstall', '', SW_HIDE, ewWaitUntilTerminated, Code);
     RegDeleteKeyIncludingSubkeys(HKLM64, OwnKey);
   end;
 end;

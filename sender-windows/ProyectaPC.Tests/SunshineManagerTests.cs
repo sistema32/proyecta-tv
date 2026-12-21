@@ -138,4 +138,22 @@ public class SunshineClientsTests
     {
         Assert.Empty(SunshineManager.ParseClients("not json"));
     }
+
+    [Fact]
+    public void PicksTheInstallerForThisProcessor()
+    {
+        var current = new[]
+        {
+            "Sunshine-Windows-AMD64-debuginfo.7z", "Sunshine-Windows-AMD64-installer.msi",
+            "Sunshine-Windows-AMD64-lite.zip", "Sunshine-Windows-ARM64-installer.msi", "sunshine.rb",
+        };
+        Assert.Equal("Sunshine-Windows-AMD64-installer.msi", SunshineManager.PickInstaller(current, arm64: false));
+        Assert.Equal("Sunshine-Windows-ARM64-installer.msi", SunshineManager.PickInstaller(current, arm64: true));
+
+        var old = new[] { "sunshine-windows-installer.exe", "sunshine-windows-portable.zip" };
+        Assert.Equal("sunshine-windows-installer.exe", SunshineManager.PickInstaller(old, arm64: false));
+        Assert.Equal("sunshine-windows-installer.exe", SunshineManager.PickInstaller(old, arm64: true));
+
+        Assert.Null(SunshineManager.PickInstaller(new[] { "sunshine.AppImage" }, arm64: false));
+    }
 }

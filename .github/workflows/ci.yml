@@ -255,10 +255,10 @@ jobs:
           $tag = (Select-String -Path sender-windows/ProyectaPC/Services/SunshineManager.cs -Pattern 'TestedVersion = "(.+?)"').Matches[0].Groups[1].Value
           $release = Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } "https://api.github.com/repos/LizardByte/Sunshine/releases/tags/$tag"
           $release.assets | ForEach-Object { Write-Host "  $($_.name) $($_.size) $($_.digest)" }
-          $asset = $release.assets | Where-Object { $_.name -like '*windows*' -and $_.name -like '*installer.exe' } | Select-Object -First 1
-          if (-not $asset) { throw "No Windows installer in Sunshine $tag" }
-          Invoke-WebRequest $asset.browser_download_url -OutFile sunshine-installer.exe
-          $hash = (Get-FileHash sunshine-installer.exe -Algorithm SHA256).Hash.ToLower()
+          $asset = $release.assets | Where-Object { $_.name -like '*windows*amd64*installer.msi' } | Select-Object -First 1
+          if (-not $asset) { throw "No Windows x64 installer in Sunshine $tag" }
+          Invoke-WebRequest $asset.browser_download_url -OutFile sunshine-installer.msi
+          $hash = (Get-FileHash sunshine-installer.msi -Algorithm SHA256).Hash.ToLower()
           Write-Host "Sunshine $tag $($asset.name) sha256:$hash"
           if (-not $asset.digest) { throw "GitHub has no digest for $($asset.name)" }
           if ($asset.digest -ne "sha256:$hash") { throw "Sunshine installer digest mismatch: $($asset.digest)" }
@@ -272,7 +272,7 @@ jobs:
             $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           } else { $iscc = $iscc.Source }
           Push-Location sender-windows/installer
-          & $iscc "/DAppVersion=$env:PROYECTA_VERSION" "/DSourceExe=..\..\publish\ProyectaPC.exe" "/DSunshineInstaller=..\..\sunshine-installer.exe" ProyectaPC.iss
+          & $iscc "/DAppVersion=$env:PROYECTA_VERSION" "/DSourceExe=..\..\publish\ProyectaPC.exe" "/DSunshineInstaller=..\..\sunshine-installer.msi" ProyectaPC.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
 

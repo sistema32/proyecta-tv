@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -178,9 +179,9 @@ public sealed class SunshineManager
             throw new InvalidOperationException("No se pudo leer la versión de Sunshine a instalar.");
         }
 
-        var asset = release.Assets.FirstOrDefault(a =>
-                        a.Name.Contains("windows", StringComparison.OrdinalIgnoreCase)
-                        && a.Name.EndsWith("installer.exe", StringComparison.OrdinalIgnoreCase))
+        var arm = RuntimeInformation.OSArchitecture == Architecture.Arm64;
+        var name = PickInstaller(release.Assets.Select(a => a.Name), arm);
+        var asset = release.Assets.FirstOrDefault(a => a.Name == name)
                     ?? throw new InvalidOperationException(
                         "No se encontró el instalador de Windows en la versión " + release.TagName + ".");
 
@@ -200,6 +201,24 @@ public sealed class SunshineManager
         {
             throw new InvalidOperationException("La instalación de Sunshine no se completó.");
         }
+    }
+
+    /// <summary>
+    /// The Windows installer among a Sunshine release's files: the MSI that newer releases ship
+    /// (Sunshine-Windows-AMD64-installer.msi) or the .exe of older ones, for this PC's processor.
+    /// </summary>
+    public static string? PickInstaller(IEnumerable<string> names, bool arm64)
+    {
+        var installers = names.Where(n => n.Contains("windows", StringComparison.OrdinalIgnoreCase)
+                                          && (n.EndsWith("installer.msi", StringComparison.OrdinalIgnoreCase)
+                                              || n.EndsWith("installer.exe", StringComparison.OrdinalIgnoreCase)))
+                              .ToList();
+        var mine = arm64 ? "arm64" : "amd64";
+        var other = arm64 ? "amd64" : "arm64";
+        return installers.FirstOrDefault(n => n.Contains(mine, StringComparison.OrdinalIgnoreCase))
+               // Releases without the processor in the name are x64
+               ?? installers.FirstOrDefault(n => !n.Contains(other, StringComparison.OrdinalIgnoreCase))
+               ?? installers.FirstOrDefault();
     }
 
     private sealed class GithubRelease
@@ -346,14 +365,62 @@ public sealed class SunshineManager
     /// PC-wide Sunshine password. The installer removes Sunshine itself if it was the one that
     /// installed it.
     /// </summary>
-    public static int UninstallCleanup()
+    public static int UninstallCleanup(bool removeSunshine)
     {
         foreach (var name in new[] { FirewallRuleSunshine, FirewallRuleDiscovery })
         {
             RunHidden("netsh.exe", null, wait: true, args: new[] { "advfirewall", "firewall", "delete", "rule", $"name={name}" });
         }
         MachineCredentials.Delete();
+        if (!removeSunshine)
+        {
+            return 0;
+        }
+
+        var exe = FindExecutable();
+        var product = SunshineProductCode();
+        if (product != null)
+        {
+            RunHidden("msiexec.exe", null, wait: true, args: new[] { "/x", product, "/qn", "/norestart" });
+        }
+        // Windows Installer leaves the files Sunshine created (its settings, with Proyecta's
+        // account, and its logs); they were Proyecta's, so they go too
+        if (exe != null)
+        {
+            try
+            {
+                Directory.Delete(Path.GetDirectoryName(exe)!, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A log still open: harmless
+            }
+        }
         return 0;
+    }
+
+    /// <summary>The Windows Installer product code of the installed Sunshine, if it came from its MSI.</summary>
+    private static string? SunshineProductCode()
+    {
+        using var root = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine,
+                Microsoft.Win32.RegistryView.Registry64)
+            .OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
+        if (root == null)
+        {
+            return null;
+        }
+        foreach (var name in root.GetSubKeyNames())
+        {
+            using var key = root.OpenSubKey(name);
+            if (name.StartsWith('{')
+                && key?.GetValue("DisplayName") is string display
+                && display.StartsWith("Sunshine", StringComparison.OrdinalIgnoreCase)
+                && key.GetValue("WindowsInstaller") is int msi && msi == 1)
+            {
+                return name;
+            }
+        }
+        return null;
     }
 
     public const string FirewallRuleSunshine = "Proyecta - Sunshine";

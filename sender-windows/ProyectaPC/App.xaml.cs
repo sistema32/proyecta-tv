@@ -25,9 +25,9 @@ public partial class App : Application
             Shutdown(SunshineManager.InstallerSetup());
             return;
         }
-        if (args.Length == 1 && args[0] == "--installer-uninstall")
+        if (args.Length >= 1 && args[0] == "--installer-uninstall")
         {
-            Shutdown(SunshineManager.UninstallCleanup());
+            Shutdown(SunshineManager.UninstallCleanup(args.Length == 2 && args[1] == "remove-sunshine"));
             return;
         }
         // For IT and CI: exit code 0 when Sunshine is installed, running and usable by Proyecta
