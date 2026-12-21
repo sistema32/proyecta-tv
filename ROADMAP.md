@@ -27,7 +27,7 @@ Estado actual (v0.4.0): **las fases 0 a 4 están implementadas**, además de emp
 | 4.1 Arreglos tras la prueba real | Pendiente: espera los resultados de `docs/PRUEBA.md` |
 | 4.2 Pruebas automáticas | Hecho: JUnit (TV), xUnit (PC) y unittest (Python) en CI; códigos de sala compartidos en `tests/roomcode-vectors.txt` |
 | 4.3 Prueba en emulador | Hecho: CI instala el APK en un emulador de Android TV y revisa el servidor de control (`tools/ci/emulator-smoke.sh`) |
-| 4.4 Versión fija de Sunshine | Hecho: se instala la versión probada (v2026.1216.54335), con soporte para la API de PIN antigua |
+| 4.4 Versión fija de Sunshine | Hecho: se instala la versión probada (v2026.914.233613), con soporte para la API de PIN antigua |
 | 4.5 Instalador único | Hecho: el instalador de Proyecta PC trae Sunshine (huella SHA-256 verificada en CI), lo instala y configura en silencio y lo quita al desinstalar; CI instala, comprueba y desinstala en Windows |
 | Emparejamiento recordado | Hecho (v0.3.0): la TV se sigue por su id aunque cambie de IP; última TV preseleccionada; «Emparejada» en la lista |
 | Equipos emparejados | Hecho (v0.3.0): en la TV (*Equipos conectados*) y en el PC (*TVs usadas y emparejadas*); olvidar vuelve a pedir el PIN |

@@ -50,8 +50,10 @@ public sealed class SunshineManager
     /// The Sunshine release Proyecta was tested with; it is what "Instalar Sunshine" installs.
     /// Newer versions usually work, but Sunshine has changed its API before (v2026.906 changed
     /// PIN pairing), so update this only after testing pairing and casting with the new one.
+    /// Use a stable release, never a pre-release: LizardByte deletes old pre-releases, and the
+    /// Windows installer build downloads this exact one.
     /// </summary>
-    public const string TestedVersion = "v2026.1216.54335";
+    public const string TestedVersion = "v2026.914.233613";
     private const string ApiBase = "https://localhost:47990";
     private const int StreamHttpPort = 47989;
 
@@ -856,7 +858,7 @@ public sealed class SunshineManager
             ? new { pin, name }
             : new { pairing_id = pairing.Id, pin, name };
 
-    /// <summary>Installed Sunshine version (for example "2026.1216.54335"), or null.</summary>
+    /// <summary>Installed Sunshine version (for example "2026.914.233613"), or null.</summary>
     public static string? InstalledVersion()
     {
         var exe = FindExecutable();
