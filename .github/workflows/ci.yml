@@ -253,7 +253,18 @@ jobs:
           # The release Proyecta was tested with (SunshineManager.TestedVersion), checked against
           # the SHA-256 that GitHub records for the file
           $tag = (Select-String -Path sender-windows/ProyectaPC/Services/SunshineManager.cs -Pattern 'TestedVersion = "(.+?)"').Matches[0].Groups[1].Value
-          $release = Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } "https://api.github.com/repos/LizardByte/Sunshine/releases/tags/$tag"
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $release = $null
+          try { $release = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/LizardByte/Sunshine/releases/tags/$tag" } catch { }
+          if (-not $release) {
+            # LizardByte deletes old pre-releases: show what exists so TestedVersion can be updated
+            Write-Host "Sunshine $tag is gone. Recent releases:"
+            Invoke-RestMethod -Headers $headers "https://api.github.com/repos/LizardByte/Sunshine/releases?per_page=15" |
+              ForEach-Object { Write-Host "  $($_.tag_name) prerelease=$($_.prerelease) $($_.published_at)" }
+            $latest = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/LizardByte/Sunshine/releases/latest"
+            Write-Host "  latest stable: $($latest.tag_name)"
+            throw "Update SunshineManager.TestedVersion"
+          }
           $release.assets | ForEach-Object { Write-Host "  $($_.name) $($_.size) $($_.digest)" }
           $asset = $release.assets | Where-Object { $_.name -like '*windows*amd64*installer.msi' } | Select-Object -First 1
           if (-not $asset) { throw "No Windows x64 installer in Sunshine $tag" }
