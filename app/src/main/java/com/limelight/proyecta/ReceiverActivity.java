@@ -155,6 +155,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     private String pendingSender;
     private boolean pendingForTeacher;
     private final TeacherMode teacher = new TeacherMode();
+    private UsageLog usage;
+    private long streamStartedAt;
 
     // Remote configuration without an administrator PIN is approved on screen
     private int adminFailures;
@@ -215,6 +217,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         bindHomeViews();
         tvOverlay = TvOverlay.attach(this);
         showCache = new ShowCache(new File(getCacheDir(), "showcache"));
+        usage = new UsageLog(receiverPrefs.getUsageLog());
         new Thread(() -> showCache.prune(System.currentTimeMillis()), "ProyectaCachePrune").start();
         orientation = getResources().getConfiguration().orientation;
         // Phones and tablets draw under the status and navigation bars (Android 15+); TVs have none
@@ -335,6 +338,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 state = State.IDLE;
                 streamingHost = null;
                 SlideKeys.reset();
+                streamEnded();
                 screenMode = StreamHooks.MODE_LIVE;
                 stateLock.notifyAll();
             }
@@ -378,6 +382,11 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         if (tvOverlay != null) {
             tvOverlay.detach();
         }
+        if (updateReceiver != null) {
+            try {
+                unregisterReceiver(updateReceiver);
+            } catch (IllegalArgumentException ignored) {}
+        }
         unregisterNetworkListener();
         try {
             unregisterReceiver(takeoverResultReceiver);
@@ -410,6 +419,10 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             show = ShowRequest.parse(request, host);
         } catch (IllegalArgumentException e) {
             return ControlServer.Response.of(400, "error", e.getMessage());
+        }
+        ControlServer.Response closed = outsideSchedule();
+        if (closed != null) {
+            return closed;
         }
         synchronized (stateLock) {
             if (state != State.IDLE) {
@@ -564,6 +577,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 startActivity(intent);
             });
             DiagnosticsLog.event("Slideshow from " + s.request.sender + ": " + n + " file(s)");
+            usage.show(UsageLog.date(System.currentTimeMillis()));
+            receiverPrefs.setUsageLog(usage.toJson());
             return ControlServer.Response.of(200, "showing", null);
         }
         if (!action.equals("next") && !action.equals("prev") && !action.equals("pause") && !action.equals("stop")
@@ -726,6 +741,10 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             o.put("name", receiverPrefs.getName());
             o.put("id", receiverPrefs.getReceiverId());
             o.put("protocol", ReceiverAdvertiser.PROTOCOL_VERSION);
+            // For the IT inventory (8.2): version, hours of use and the last week's use
+            o.put("version", BuildConfig.VERSION_NAME);
+            o.put("schedule", receiverPrefs.getSchedule());
+            o.put("usage", usageWeek());
             if (roomCode != null) {
                 o.put("roomCode", roomCode);
             }
@@ -899,6 +918,10 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         if (managerBinder == null) {
             return ControlServer.Response.of(503, "error", "Receiver is still starting");
         }
+        ControlServer.Response closed = outsideSchedule();
+        if (closed != null) {
+            return closed;
+        }
 
         final boolean takeOver;
         synchronized (stateLock) {
@@ -1011,6 +1034,79 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             stopStreamAndWait();
         }
         runCast(host, httpPort, appName, senderName);
+    }
+
+    // ---- Usage schedule and usage log (8.3, 8.4) ----
+
+    /** Called with stateLock held when a stream ends: adds its minutes to the usage log. */
+    private void streamEnded() {
+        if (streamStartedAt == 0 || usage == null) {
+            return;
+        }
+        int minutes = (int) Math.round((System.currentTimeMillis() - streamStartedAt) / 60000.0);
+        usage.minutes(UsageLog.date(streamStartedAt), minutes);
+        streamStartedAt = 0;
+        receiverPrefs.setUsageLog(usage.toJson());
+    }
+
+    /** The refusal outside the hours set for this TV, or null when it may be used now. */
+    private ControlServer.Response outsideSchedule() {
+        UsageSchedule sch;
+        try {
+            sch = UsageSchedule.parse(receiverPrefs.getSchedule());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        if (sch == null || sch.allowsNow()) {
+            return null;
+        }
+        return ControlServer.Response.of(409, "closed", getString(R.string.schedule_closed, UsageSchedule.describe(this, sch)));
+    }
+
+    private JSONObject usageWeek() {
+        UsageLog.Day d = usage.total(UsageLog.lastDays(System.currentTimeMillis(), 7));
+        JSONObject o = new JSONObject();
+        try {
+            o.put("casts", d.casts);
+            o.put("minutes", d.minutes);
+            o.put("shows", d.shows);
+        } catch (JSONException ignored) {}
+        return o;
+    }
+
+    private void showScheduleDialog() {
+        final android.widget.EditText input = new android.widget.EditText(this);
+        input.setSingleLine(true);
+        input.setHint("07:30-18:30/12345");
+        input.setText(receiverPrefs.getSchedule());
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.pref_schedule)
+                .setMessage(R.string.pref_schedule_format)
+                .setView(input)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    try {
+                        UsageSchedule sch = UsageSchedule.parse(input.getText().toString());
+                        receiverPrefs.setSchedule(sch == null ? "" : sch.toString());
+                    } catch (IllegalArgumentException e) {
+                        Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                    refreshSettings();
+                })
+                .setNeutralButton(R.string.schedule_always, (d, w) -> {
+                    receiverPrefs.setSchedule("");
+                    refreshSettings();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private String scheduleLabel() {
+        try {
+            UsageSchedule sch = UsageSchedule.parse(receiverPrefs.getSchedule());
+            return sch == null ? getString(R.string.schedule_always) : UsageSchedule.describe(this, sch);
+        } catch (IllegalArgumentException e) {
+            return getString(R.string.schedule_always);
+        }
     }
 
     // ---- Teacher mode ----
@@ -1278,6 +1374,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             receiverPrefs.setScreensaverEnabled(config.screensaver);
             resetScreensaverTimer();
         }
+        if (config.schedule != null) {
+            receiverPrefs.setSchedule(config.schedule);
+        }
         if (config.newAdminPin != null) {
             receiverPrefs.setAdminPin(config.newAdminPin);
         }
@@ -1402,6 +1501,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 state = State.STREAMING;
                 streamingHost = host;
                 screenMode = StreamHooks.MODE_LIVE;
+                streamStartedAt = System.currentTimeMillis();
+                usage.cast(UsageLog.date(streamStartedAt));
+                receiverPrefs.setUsageLog(usage.toJson());
             }
             runOnUiThread(new Runnable() {
                 @Override
@@ -1489,6 +1591,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 state = State.IDLE;
                 streamingHost = null;
                 SlideKeys.reset();
+                streamEnded();
                 screenMode = StreamHooks.MODE_LIVE;
             }
         }
@@ -1503,6 +1606,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
             state = State.IDLE;
             streamingHost = null;
             SlideKeys.reset();
+            streamEnded();
             currentPin = null;
         }
         showStatus(getString(R.string.status_error), message, null, true);
@@ -1814,6 +1918,8 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 String.valueOf(pairedComputerCount()), true, this::showDevicesDialog);
         p.row(getString(R.string.pref_takeover), null,
                 takeoverLabel(receiverPrefs.getTakeoverPolicy()), true, this::showTakeoverDialog);
+        p.row(getString(R.string.pref_schedule), getString(R.string.pref_schedule_hint), scheduleLabel(), true,
+                this::showScheduleDialog);
 
         p.section(getString(R.string.section_this_tv));
         p.row(getString(R.string.pref_name), null, receiverPrefs.getName(), true, this::showRenameDialog);
@@ -1842,6 +1948,72 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         p.row(getString(R.string.settings_diagnostics), getString(R.string.pref_diagnostics_hint), null, true,
                 this::showDiagnosticsDialog);
         p.row(getString(R.string.about_title), null, "v" + BuildConfig.VERSION_NAME, true, this::showAboutDialog);
+        p.row(getString(R.string.update_check), getString(R.string.update_check_hint),
+                availableUpdate != null ? "v" + availableUpdate.version : null, true, this::checkForUpdate);
+    }
+
+    // ---- Updating without a store (8.1) ----
+
+    private volatile TvUpdater.Update availableUpdate;
+    private android.content.BroadcastReceiver updateReceiver;
+
+    private void checkForUpdate() {
+        Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            TvUpdater.Update u = TvUpdater.check(BuildConfig.VERSION_NAME, BuildConfig.DEBUG);
+            runOnUiThread(() -> {
+                availableUpdate = u;
+                refreshSettings();
+                if (u == null) {
+                    new AlertDialog.Builder(this)
+                            .setMessage(getString(R.string.update_none, BuildConfig.VERSION_NAME))
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show();
+                    return;
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle(getString(R.string.update_available, u.version))
+                        .setMessage(R.string.update_message)
+                        .setPositiveButton(R.string.update_install, (d, w) -> installUpdate(u))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show();
+            });
+        }, "ProyectaUpdateCheck").start();
+    }
+
+    private void installUpdate(final TvUpdater.Update u) {
+        if (updateReceiver == null) {
+            updateReceiver = TvUpdater.listen(this, message -> new AlertDialog.Builder(this)
+                    .setTitle(R.string.update_failed)
+                    .setMessage(getString(R.string.update_failed_detail, message))
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show());
+        }
+        final AlertDialog progress = new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.update_downloading, u.version))
+                .setMessage("0 %")
+                .setCancelable(false)
+                .show();
+        new Thread(() -> {
+            try {
+                TvUpdater.install(this, u, (done, total) -> {
+                    if (total > 0) {
+                        final int pct = (int) (done * 100 / total);
+                        runOnUiThread(() -> progress.setMessage(pct + " %"));
+                    }
+                });
+                runOnUiThread(progress::dismiss);
+            } catch (IOException e) {
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    new AlertDialog.Builder(this)
+                            .setTitle(R.string.update_failed)
+                            .setMessage(getString(R.string.update_failed_detail, String.valueOf(e.getMessage())))
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show();
+                });
+            }
+        }, "ProyectaUpdate").start();
     }
 
     private void useAsSender() {
@@ -2301,6 +2473,9 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
         line(sb, R.string.diag_mdns, mdns);
         line(sb, R.string.diag_state, stateName);
         line(sb, R.string.diag_autostart, autostartLabel());
+        line(sb, R.string.pref_schedule, scheduleLabel());
+        UsageLog.Day week = usage.total(UsageLog.lastDays(System.currentTimeMillis(), 7));
+        line(sb, R.string.diag_usage, getString(R.string.diag_usage_value, week.casts, week.minutes, week.shows));
         String last = DiagnosticsLog.lastEvent();
         line(sb, R.string.diag_last_event, last != null ? last : getString(R.string.diag_none));
         sb.append('\n').append(getString(R.string.diag_requests)).append(":\n");

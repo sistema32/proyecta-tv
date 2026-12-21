@@ -23,6 +23,8 @@ public sealed class TvConfig
     public string? Takeover { get; set; }
     public bool? Autostart { get; set; }
     public bool? Screensaver { get; set; }
+    /// <summary>Hours of use, "07:30-18:30/12345" (1 = Monday … 7 = Sunday); "" for always; null leaves it.</summary>
+    public string? Schedule { get; set; }
     /// <summary>New administrator PIN (4–8 digits), "" to remove it, null to leave it as it is.</summary>
     public string? NewAdminPin { get; set; }
 
@@ -41,6 +43,7 @@ public sealed class TvConfig
         if (Takeover != null) o["takeover"] = Takeover;
         if (Autostart != null) o["autostart"] = Autostart.Value;
         if (Screensaver != null) o["screensaver"] = Screensaver.Value;
+        if (Schedule != null) o["schedule"] = Schedule;
         if (NewAdminPin != null) o["newAdminPin"] = NewAdminPin;
         return o;
     }
@@ -58,6 +61,7 @@ public sealed class TvConfig
             Takeover = Str("takeover"),
             Autostart = Bool("autostart"),
             Screensaver = Bool("screensaver"),
+            Schedule = Str("schedule"),
             NewAdminPin = Str("newAdminPin"),
         };
         c.Validate();
@@ -68,6 +72,9 @@ public sealed class TvConfig
     {
         if (Quality != null && !Qualities.Contains(Quality)) throw new FormatException("quality debe ser sharp, smooth o slow_network.");
         if (Audio != null && !Audios.Contains(Audio)) throw new FormatException("audio debe ser tv o pc.");
+        if (!string.IsNullOrEmpty(Schedule) &&
+            !System.Text.RegularExpressions.Regex.IsMatch(Schedule, @"^\d{1,2}:\d{2}-\d{1,2}:\d{2}(/[1-7]{1,7})?$"))
+            throw new FormatException("schedule se escribe como 07:30-18:30/12345 (1 = lunes … 7 = domingo).");
         if (Image != null && !Images.Contains(Image)) throw new FormatException("image debe ser fit o fill.");
         if (Takeover != null && !Takeovers.Contains(Takeover)) throw new FormatException("takeover debe ser never, ask o always.");
         if (NewAdminPin is { Length: > 0 } pin && !(pin.Length is >= 4 and <= 8 && pin.All(char.IsAsciiDigit)))

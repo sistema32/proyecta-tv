@@ -27,6 +27,7 @@ public sealed class ConfigureTvWindow : DarkDialog
     private readonly ComboBox _takeover = Choice(TakeoverLabels);
     private readonly ComboBox _autostart = Choice(YesNo);
     private readonly ComboBox _screensaver = Choice(YesNo);
+    private readonly TextBox _schedule = Field("", 20);
     private readonly ComboBox _adminMode = Choice(new[] { "Configurar uno nuevo", "Quitarlo" });
     private readonly PasswordBox _newPin = PinField();
     private readonly PasswordBox _currentPin = PinField();
@@ -70,6 +71,9 @@ public sealed class ConfigureTvWindow : DarkDialog
         right.Children.Add(_autostart);
         right.Children.Add(Label("Protector de pantalla"));
         right.Children.Add(_screensaver);
+        right.Children.Add(Label("Horario de uso (vacío: sin cambios; «siempre» lo quita)"));
+        _schedule.ToolTip = "Por ejemplo 07:30-18:30 (lunes a viernes) o 08:00-13:00/6 (sábado)";
+        right.Children.Add(_schedule);
         right.Children.Add(Label("PIN de administrador"));
         right.Children.Add(_adminMode);
         right.Children.Add(Label("Nuevo PIN (4 a 8 números)"));
@@ -99,6 +103,12 @@ public sealed class ConfigureTvWindow : DarkDialog
             Takeover = Pick(_takeover, TvConfig.Takeovers),
             Autostart = PickBool(_autostart),
             Screensaver = PickBool(_screensaver),
+            Schedule = _schedule.Text.Trim() switch
+            {
+                "" => null,
+                var t when t.Equals("siempre", StringComparison.OrdinalIgnoreCase) => "",
+                var t => t.Contains('/') ? t : t + "/12345",
+            },
             NewAdminPin = _adminMode.SelectedIndex switch { 1 => _newPin.Password, 2 => "", _ => null },
         };
         config.Validate();
@@ -115,6 +125,7 @@ public sealed class ConfigureTvWindow : DarkDialog
         Set(_takeover, TvConfig.Takeovers, c.Takeover);
         _autostart.SelectedIndex = c.Autostart switch { true => 1, false => 2, _ => 0 };
         _screensaver.SelectedIndex = c.Screensaver switch { true => 1, false => 2, _ => 0 };
+        _schedule.Text = c.Schedule switch { null => "", "" => "siempre", var v => v };
         _adminMode.SelectedIndex = c.NewAdminPin switch { null => 0, "" => 2, _ => 1 };
         _newPin.Password = c.NewAdminPin ?? "";
     }

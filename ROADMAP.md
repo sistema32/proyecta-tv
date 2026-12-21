@@ -48,6 +48,10 @@ Estado actual (v0.4.0): **las fases 0 a 4 están implementadas**, además de emp
 | 6.3 Temporizador y avisos | Hecho: `POST /api/v1/overlay`, encima del inicio, la pantalla del PC y la presentación; desde el PC (botón y Ctrl+Alt+T) y el celular |
 | 6.4 Diapositivas con el control | Hecho: flechas y Re Pág/Av Pág del control llegan al PC con `GET /api/v1/keys` (espera) y SendInput; también desde el celular |
 | 6.5 Modo profesor | Hecho: «Menú → Modo profesor en la TV elegida»; las solicitudes de los estudiantes llegan al PC del profesor (Aceptar/Rechazar); el profesor vuelve con Transmitir; termina solo si su PC deja de consultar 90 s |
+| 8.1 Actualizar sin la tienda | Hecho: *Ajustes → Buscar una versión nueva* revisa la última versión publicada en GitHub e instala la APK con PackageInstaller (la TV pide confirmar). Necesita que las versiones sean públicas y la APK firmada con la misma clave |
+| 8.2 Inventario de TVs | Hecho: *Menú → Inventario de TVs (TI)* en el PC: nombre, sala, versión (marca las desactualizadas), estado, horario y uso de la semana; exporta CSV y abre «Configurar» por fila |
+| 8.3 Horario de uso | Hecho: *Ajustes → Horario de uso* o `schedule` en `/api/v1/config`; fuera del horario la TV responde `409 closed` a transmitir y mostrar archivos |
+| 8.4 Registro de uso local | Hecho: transmisiones, minutos y presentaciones por día (60 días, solo en la TV); se ve en Diagnóstico, en `/info` y en el inventario |
 | 9.8 Pruebas | Parcial: pruebas unitarias y envío celular→TV contra el servidor real de la TV; en el emulador, el punto de entrada y la pantalla del celular. Falta un emulador de celular que envíe al de TV |
 
 Las fases van en orden: cada una parte de lo aprendido en la anterior. Las estimaciones son de trabajo de desarrollo; no incluyen el tiempo de prueba en sala.

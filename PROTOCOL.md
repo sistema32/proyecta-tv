@@ -33,6 +33,7 @@ La página también permite **mostrar fotos o PDF desde el celular** sin instala
 - `roomCode`: el código de sala que muestra la TV (ver más abajo).
 - `screen`: solo durante `streaming`: `live`, `black` o `freeze`.
 - `show`: solo mientras la TV muestra archivos: `{"index": 0, "count": 12, "paused": false, "mine": true}` (`mine`: los envió quien pregunta).
+- `version`: versión de la app de la TV. `schedule`: horario de uso (`"07:30-18:30/12345"`, vacío si no hay). `usage`: uso de los últimos 7 días, `{"casts": 12, "minutes": 340, "shows": 3}`; se guarda solo en la TV (60 días) y no se envía a Internet.
 - La respuesta depende de quién pregunta: el computador que espera aprobación ve `waiting_approval`, y si lo rechazaron ve `idle` con `lastError` durante un minuto.
 
 `state` puede ser:
@@ -62,6 +63,7 @@ Cuerpo (todos los campos son opcionales):
 Respuestas:
 - `202 {"state":"connecting"}`: aceptada. El emisor debe consultar `/info` hasta llegar a `streaming` o a `idle` (error).
 - `202 {"state":"waiting_approval"}`: la TV pregunta en pantalla (30 s; sin respuesta cuenta como rechazo).
+- `409 {"state":"closed"}`: fuera del horario de uso de la TV (también en `POST /api/v1/show`).
 - `409 {"state":"busy"}`: otro emisor se está conectando, emparejando o esperando aprobación, o la TV no permite reemplazar.
 - `503`: la TV aún está iniciando.
 
@@ -98,11 +100,12 @@ Cambia los ajustes de la TV, para configurar muchas salas desde un computador. T
 
 ```json
 {"name": "Sala 3", "quality": "sharp", "audio": "tv", "takeover": "ask",
- "autostart": true, "screensaver": true, "newAdminPin": "2468",
+ "autostart": true, "screensaver": true, "schedule": "07:30-18:30/12345", "newAdminPin": "2468",
  "adminPin": "1357", "sender": "PC de TI"}
 ```
 
 - `quality`: `sharp`, `smooth` o `slow_network`. `audio`: `tv` o `pc`. `image`: `fit` (mantiene la forma, con bordes si hace falta) o `fill` (llena la pantalla). `takeover`: `never`, `ask` o `always`.
+- `schedule`: horario en que la TV acepta transmisiones, `HH:MM-HH:MM/días` (1 = lunes … 7 = domingo); `""` lo quita.
 - `newAdminPin`: 4 a 8 números; `""` quita el PIN.
 - Si la TV **tiene** PIN de administrador, `adminPin` debe coincidir (`403` si no; tras 5 intentos fallidos responde `429` durante 5 minutos).
 - Si la TV **no tiene** PIN, alguien debe aceptar el cambio en la TV (pantalla de inicio abierta; la respuesta tarda hasta 60 s). Responde `403` si lo rechazan y `409` si la TV no está en la pantalla de inicio.

@@ -331,4 +331,27 @@
     <string name="teacher_ask_message">%1$s quiere ser el computador del profesor: los estudiantes le pedirán a él, no a la TV, mostrar su pantalla.</string>
     <string name="teacher_rejected">No se aceptó el modo profesor en la TV.</string>
     <string name="teacher_no_request">Esa solicitud ya no está esperando.</string>
+    <string name="settings_schedule">Horario de uso: %1$s</string>
+    <string name="schedule_always">Siempre</string>
+    <string name="schedule_weekdays">lunes a viernes</string>
+    <string name="schedule_every_day">todos los días</string>
+    <string name="schedule_some_days">algunos días</string>
+    <string name="schedule_closed">Fuera del horario de uso de esta TV (%1$s).</string>
+    <string name="pref_schedule">Horario de uso</string>
+    <string name="pref_schedule_hint">Fuera de este horario la TV no acepta transmisiones ni archivos</string>
+    <string name="pref_schedule_format">Escribe las horas y los días, por ejemplo 07:30-18:30/12345 (1 = lunes … 7 = domingo). Sin días, lunes a viernes.</string>
+    <string name="diag_usage">Uso en los últimos 7 días</string>
+    <string name="diag_usage_value">%1$d transmisiones, %2$d min, %3$d presentaciones</string>
+    <string name="update_check">Buscar una versión nueva</string>
+    <string name="update_check_hint">La descarga e instala desde las versiones publicadas</string>
+    <string name="update_checking">Buscando una versión nueva…</string>
+    <string name="update_none">Esta es la última versión (v%1$s), o no se pudo consultar las versiones publicadas.</string>
+    <string name="update_available">Hay una versión %1$s</string>
+    <string name="update_message">Android pedirá confirmar la instalación. La primera vez puede pedir permitir que Proyecta TV instale apps. Se mantienen los ajustes y los computadores emparejados.</string>
+    <string name="update_install">Instalar</string>
+    <string name="update_downloading">Descargando la versión %1$s…</string>
+    <string name="update_failed">No se instaló la actualización</string>
+    <string name="update_failed_detail">%1$s
+
+Si dice que el paquete está en conflicto o que las firmas no coinciden, la versión nueva se firmó con otra clave: instálala a mano.</string>
 </resources>

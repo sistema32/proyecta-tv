@@ -331,4 +331,27 @@
     <string name="teacher_ask_message">%1$s wants to be the teacher computer: students will ask it, not the TV, to show their screens.</string>
     <string name="teacher_rejected">Teacher mode was not accepted on the TV.</string>
     <string name="teacher_no_request">That request is no longer waiting.</string>
+    <string name="settings_schedule">Hours of use: %1$s</string>
+    <string name="schedule_always">Always</string>
+    <string name="schedule_weekdays">Monday to Friday</string>
+    <string name="schedule_every_day">every day</string>
+    <string name="schedule_some_days">some days</string>
+    <string name="schedule_closed">Outside the hours of use of this TV (%1$s).</string>
+    <string name="pref_schedule">Hours of use</string>
+    <string name="pref_schedule_hint">Outside these hours the TV does not accept casting or files</string>
+    <string name="pref_schedule_format">Write the hours and the days, for example 07:30-18:30/12345 (1 = Monday … 7 = Sunday). Without days, Monday to Friday.</string>
+    <string name="diag_usage">Use in the last 7 days</string>
+    <string name="diag_usage_value">%1$d casts, %2$d min, %3$d presentations</string>
+    <string name="update_check">Look for a new version</string>
+    <string name="update_check_hint">Downloads and installs it from the published versions</string>
+    <string name="update_checking">Looking for a new version…</string>
+    <string name="update_none">This is the latest version (v%1$s), or the published versions cannot be reached.</string>
+    <string name="update_available">Version %1$s is available</string>
+    <string name="update_message">Android will ask to confirm the installation. The first time, it may ask to allow Proyecta TV to install apps. The settings and paired computers are kept.</string>
+    <string name="update_install">Install</string>
+    <string name="update_downloading">Downloading version %1$s…</string>
+    <string name="update_failed">The update was not installed</string>
+    <string name="update_failed_detail">%1$s
+
+If it says the package conflicts or the signatures differ, the new version was signed with another key: install it by hand.</string>
 </resources>

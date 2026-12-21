@@ -22,8 +22,21 @@ public sealed class ReceiverInfo
     [JsonPropertyName("screen")] public string? Screen { get; set; }
     /// <summary>While the TV shows files: which slide, and whether it is this computer's slideshow.</summary>
     [JsonPropertyName("show")] public ShowInfo? Show { get; set; }
+    /// <summary>The app version on the TV (for the IT inventory).</summary>
+    [JsonPropertyName("version")] public string? Version { get; set; }
+    /// <summary>Hours of use, "07:30-18:30/12345", or "" for always.</summary>
+    [JsonPropertyName("schedule")] public string? Schedule { get; set; }
+    /// <summary>Use in the last 7 days.</summary>
+    [JsonPropertyName("usage")] public UsageInfo? Usage { get; set; }
     /// <summary>Countdown and message on the TV.</summary>
     [JsonPropertyName("overlay")] public OverlayInfo? Overlay { get; set; }
+}
+
+public sealed class UsageInfo
+{
+    [JsonPropertyName("casts")] public int Casts { get; set; }
+    [JsonPropertyName("minutes")] public int Minutes { get; set; }
+    [JsonPropertyName("shows")] public int Shows { get; set; }
 }
 
 public sealed class TeacherStatus

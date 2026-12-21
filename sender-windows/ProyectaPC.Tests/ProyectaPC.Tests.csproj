@@ -22,6 +22,7 @@
     <Compile Include="..\ProyectaPC\Services\ShowFiles.cs" Link="Services\ShowFiles.cs" />
     <Compile Include="..\ProyectaPC\Services\SlideKeys.cs" Link="Services\SlideKeys.cs" />
     <Compile Include="..\ProyectaPC\Services\OverlayLimits.cs" Link="Services\OverlayLimits.cs" />
+    <Compile Include="..\ProyectaPC\Services\Inventory.cs" Link="Services\Inventory.cs" />
     <None Include="..\..\tests\roomcode-vectors.txt" Link="roomcode-vectors.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

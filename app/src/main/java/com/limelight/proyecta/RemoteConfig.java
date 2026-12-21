@@ -13,7 +13,7 @@ import java.util.Locale;
  * optional; only the ones present are changed.
  *
  * {"name": "Sala 3", "quality": "sharp|smooth|slow_network", "audio": "tv|pc", "image": "fit|fill",
- *  "takeover": "never|ask|always", "autostart": true, "screensaver": true,
+ *  "takeover": "never|ask|always", "autostart": true, "screensaver": true, "schedule": "07:30-18:30/12345",
  *  "newAdminPin": "1234" (or "" to remove it), "adminPin": "current PIN"}
  */
 final class RemoteConfig {
@@ -24,6 +24,8 @@ final class RemoteConfig {
     ReceiverPrefs.TakeoverPolicy takeover;
     Boolean autostart;
     Boolean screensaver;
+    /** "07:30-18:30/12345"; "" removes the schedule; null leaves it. */
+    String schedule;
     /** New administrator PIN; "" removes it; null leaves it as it is. */
     String newAdminPin;
 
@@ -66,6 +68,10 @@ final class RemoteConfig {
         }
         c.autostart = optBoolean(o, "autostart");
         c.screensaver = optBoolean(o, "screensaver");
+        if (o.has("schedule")) {
+            UsageSchedule sch = UsageSchedule.parse(o.optString("schedule", ""));
+            c.schedule = sch == null ? "" : sch.toString();
+        }
         if (o.has("newAdminPin")) {
             String pin = o.optString("newAdminPin", "");
             if (!pin.isEmpty() && !ReceiverPrefs.isValidAdminPin(pin)) {
@@ -92,7 +98,7 @@ final class RemoteConfig {
 
     boolean isEmpty() {
         return name == null && quality == null && audioOnTv == null && fillScreen == null && takeover == null
-                && autostart == null && screensaver == null && newAdminPin == null;
+                && autostart == null && screensaver == null && newAdminPin == null && schedule == null;
     }
 
     /** One line per change, in the TV's language, for the on-screen confirmation. */
@@ -128,6 +134,11 @@ final class RemoteConfig {
         if (screensaver != null) {
             sb.append(ctx.getString(R.string.settings_screensaver,
                     ctx.getString(screensaver ? R.string.value_on : R.string.value_off))).append('\n');
+        }
+        if (schedule != null) {
+            UsageSchedule sch = UsageSchedule.parse(schedule);
+            sb.append(ctx.getString(R.string.settings_schedule,
+                    sch == null ? ctx.getString(R.string.schedule_always) : UsageSchedule.describe(ctx, sch))).append('\n');
         }
         if (newAdminPin != null) {
             sb.append(ctx.getString(newAdminPin.isEmpty()

@@ -60,6 +60,8 @@ public class ReceiverPrefs {
     private static final String KEY_TAKEOVER_POLICY = "takeover_policy";
     private static final String KEY_AUTOSTART = "autostart";
     private static final String KEY_SCREENSAVER = "screensaver";
+    private static final String KEY_SCHEDULE = "usage_schedule";
+    private static final String KEY_USAGE = "usage_log";
     private static final String KEY_LOCATION_ASKED = "location_asked";
     private static final String KEY_PC_HISTORY = "pc_history";
     private static final String KEY_PC_FORGOTTEN = "pc_forgotten";
@@ -167,6 +169,23 @@ public class ReceiverPrefs {
 
     public void setScreensaverEnabled(boolean on) {
         prefs.edit().putBoolean(KEY_SCREENSAVER, on).apply();
+    }
+
+    /** Hours when casting and files are accepted, as UsageSchedule writes it; "" for always. */
+    public String getSchedule() {
+        return prefs.getString(KEY_SCHEDULE, "");
+    }
+
+    public void setSchedule(String schedule) {
+        prefs.edit().putString(KEY_SCHEDULE, schedule).apply();
+    }
+
+    public String getUsageLog() {
+        return prefs.getString(KEY_USAGE, "");
+    }
+
+    public void setUsageLog(String json) {
+        prefs.edit().putString(KEY_USAGE, json).apply();
     }
 
     public boolean wasLocationAsked() {

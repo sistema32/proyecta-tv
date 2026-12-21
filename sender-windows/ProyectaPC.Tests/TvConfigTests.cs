@@ -38,9 +38,18 @@ public class TvConfigTests
     [InlineData("{\"takeover\":\"maybe\"}")]
     [InlineData("{\"newAdminPin\":\"12\"}")]
     [InlineData("{\"newAdminPin\":\"12ab\"}")]
+    [InlineData("{\"schedule\":\"todo el día\"}")]
+    [InlineData("{\"schedule\":\"07:30-18:30/8\"}")]
     public void RejectsInvalidValues(string json)
     {
         Assert.Throws<FormatException>(() => TvConfig.FromJson(JsonNode.Parse(json)!.AsObject()));
+    }
+
+    [Fact]
+    public void ScheduleGoesToTheTv()
+    {
+        var c = TvConfig.FromJson(JsonNode.Parse("{\"schedule\":\"07:30-18:30/12345\"}")!.AsObject());
+        Assert.Equal("07:30-18:30/12345", (string?)c.ToJson()["schedule"]);
     }
 
     [Fact]

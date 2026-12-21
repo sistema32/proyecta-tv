@@ -843,6 +843,21 @@ public partial class MainWindow : Window
         return true;
     }
 
+    private void MenuInventory_Click(object sender, RoutedEventArgs e)
+    {
+        var version = typeof(MainWindow).Assembly.GetName().Version ?? new Version(0, 1, 0);
+        new InventoryWindow(this, () =>
+        {
+            // The TVs on the network plus every TV this computer knows
+            var list = _tvs.ToList();
+            foreach (var k in _settings.KnownTvs.Where(k => !list.Any(t => t.Address == k.Address)))
+            {
+                list.Add(new TvEntry(k.Name, k.Address, k.Port, k.Id, k.Manual, k.Paired, k.LastUsed, false));
+            }
+            return list;
+        }, version).ShowDialog();
+    }
+
     private async void MenuKnownTvs_Click(object sender, RoutedEventArgs e)
     {
         new KnownTvsWindow(this, _settings.KnownTvs).ShowDialog();

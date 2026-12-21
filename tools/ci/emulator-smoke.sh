@@ -175,6 +175,13 @@ PY
   curl -sf --max-time 5 -X POST -H 'Content-Type: application/json' -d "{\"session\":\"$again\",\"action\":\"stop\"}" "$base/control" > /dev/null
   sleep 2
   echo "Cached files passed"
+  # Local usage log and version for the IT inventory
+  curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info > "$OUT/info-usage.json"
+  python3 - "$OUT/info-usage.json" <<'PY' || fail "The TV does not report its version and usage"
+import json, sys
+info = json.load(open(sys.argv[1]))
+assert info["version"] and info["usage"]["shows"] >= 1, info
+PY
   echo "Slideshow passed"
 fi
 
