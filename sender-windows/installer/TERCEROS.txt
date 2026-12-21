@@ -1,0 +1,12 @@
+Proyecta PC incluye software de terceros
+========================================
+
+Sunshine (LizardByte)
+  Motor de transmisión que Proyecta instala y configura en este computador.
+  Licencia: GNU General Public License v3.0 (ver GPL-3.0.txt en esta carpeta).
+  Código fuente: https://github.com/LizardByte/Sunshine
+  La versión incluida es la que indica Proyecta en Menú > Diagnóstico.
+  Si Sunshine ya estaba instalado antes que Proyecta, se usa ese y no se reemplaza
+  ni se desinstala.
+
+Proyecta PC se distribuye bajo GPL-3.0. Código fuente: el repositorio del proyecto.

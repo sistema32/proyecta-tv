@@ -87,15 +87,33 @@ public sealed class SunshineManager
         {
             return SunshineStatus.NotInstalled;
         }
+        var creds = Credentials();
         if (!await IsPortOpenAsync(StreamHttpPort))
         {
-            return string.IsNullOrEmpty(_settings.SunshineUser) ? SunshineStatus.NeedsSetup : SunshineStatus.NotRunning;
+            return creds == null ? SunshineStatus.NeedsSetup : SunshineStatus.NotRunning;
         }
-        if (string.IsNullOrEmpty(_settings.SunshineUser) || _settings.GetSunshinePassword() == null)
+        if (creds == null)
         {
             return SunshineStatus.NeedsSetup;
         }
         return await CredentialsWorkAsync() ? SunshineStatus.Ready : SunshineStatus.NeedsSetup;
+    }
+
+    /// <summary>
+    /// The Sunshine account to use: the one for this whole PC (set by the installer or by the last
+    /// Configurar), else the one this Windows user set up with an older version.
+    /// </summary>
+    private (string User, string Password)? Credentials()
+    {
+        var machine = MachineCredentials.Load();
+        if (machine != null)
+        {
+            return machine;
+        }
+        var password = _settings.GetSunshinePassword();
+        return string.IsNullOrEmpty(_settings.SunshineUser) || password == null
+            ? null
+            : (_settings.SunshineUser, password);
     }
 
     private static async Task<bool> IsPortOpenAsync(int port)
@@ -296,11 +314,45 @@ public sealed class SunshineManager
             // so it is locked down instead: reachable only from this PC, and its password is random
             // and known only to Proyecta, so nobody can sign in to it.
             ["origin_web_ui_allowed"] = "pc",
+            // Proyecta is the only window people see: no Sunshine icon next to the clock
+            ["system_tray"] = "disabled",
         });
 
         AddFirewallRules(exe);
+        MachineCredentials.Save(user, password);
 
         RunHidden("sc.exe", $"start {ServiceName}", wait: true);
+        return 0;
+    }
+
+    /// <summary>
+    /// Runs inside Proyecta's installer (already elevated) right after it installed Sunshine:
+    /// the same setup as the Configurar button, with a new random password, so nobody has to
+    /// press anything. Returns a process exit code.
+    /// </summary>
+    public static int InstallerSetup()
+    {
+        // The service may still be starting after Sunshine's own installer
+        for (var i = 0; i < 30 && FindExecutable() == null; i++)
+        {
+            Thread.Sleep(500);
+        }
+        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+        return ApplySetup("proyecta", password, allowInput: false);
+    }
+
+    /// <summary>
+    /// Runs inside Proyecta's uninstaller (elevated): removes Proyecta's firewall rules and the
+    /// PC-wide Sunshine password. The installer removes Sunshine itself if it was the one that
+    /// installed it.
+    /// </summary>
+    public static int UninstallCleanup()
+    {
+        foreach (var name in new[] { FirewallRuleSunshine, FirewallRuleDiscovery })
+        {
+            RunHidden("netsh.exe", null, wait: true, args: new[] { "advfirewall", "firewall", "delete", "rule", $"name={name}" });
+        }
+        MachineCredentials.Delete();
         return 0;
     }
 
@@ -894,8 +946,8 @@ public sealed class SunshineManager
                 req.RequestUri is { IsLoopback: true },
         };
         var http = new HttpClient(handler) { Timeout = timeout ?? TimeSpan.FromSeconds(10) };
-        var token = Convert.ToBase64String(Encoding.UTF8.GetBytes(
-            $"{_settings.SunshineUser}:{_settings.GetSunshinePassword()}"));
+        var creds = Credentials();
+        var token = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{creds?.User}:{creds?.Password}"));
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", token);
         return http;
     }

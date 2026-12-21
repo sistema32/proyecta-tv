@@ -245,6 +245,24 @@ jobs:
       - name: Publish single-file exe
         run: dotnet publish sender-windows/ProyectaPC/ProyectaPC.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ env.PROYECTA_VERSION }} -o publish
 
+      - name: Download Sunshine for the installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The release Proyecta was tested with (SunshineManager.TestedVersion), checked against
+          # the SHA-256 that GitHub records for the file
+          $tag = (Select-String -Path sender-windows/ProyectaPC/Services/SunshineManager.cs -Pattern 'TestedVersion = "(.+?)"').Matches[0].Groups[1].Value
+          $release = Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } "https://api.github.com/repos/LizardByte/Sunshine/releases/tags/$tag"
+          $release.assets | ForEach-Object { Write-Host "  $($_.name) $($_.size) $($_.digest)" }
+          $asset = $release.assets | Where-Object { $_.name -like '*windows*' -and $_.name -like '*installer.exe' } | Select-Object -First 1
+          if (-not $asset) { throw "No Windows installer in Sunshine $tag" }
+          Invoke-WebRequest $asset.browser_download_url -OutFile sunshine-installer.exe
+          $hash = (Get-FileHash sunshine-installer.exe -Algorithm SHA256).Hash.ToLower()
+          Write-Host "Sunshine $tag $($asset.name) sha256:$hash"
+          if (-not $asset.digest) { throw "GitHub has no digest for $($asset.name)" }
+          if ($asset.digest -ne "sha256:$hash") { throw "Sunshine installer digest mismatch: $($asset.digest)" }
+
       - name: Build installer
         shell: pwsh
         run: |
@@ -254,9 +272,42 @@ jobs:
             $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           } else { $iscc = $iscc.Source }
           Push-Location sender-windows/installer
-          & $iscc "/DAppVersion=$env:PROYECTA_VERSION" "/DSourceExe=..\..\publish\ProyectaPC.exe" ProyectaPC.iss
+          & $iscc "/DAppVersion=$env:PROYECTA_VERSION" "/DSourceExe=..\..\publish\ProyectaPC.exe" "/DSunshineInstaller=..\..\sunshine-installer.exe" ProyectaPC.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
+
+      - name: Silent install, Sunshine ready, then uninstall
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem installer-out\*.exe | Select-Object -First 1
+          Write-Host "Installing $($setup.Name) ($([math]::Round($setup.Length / 1MB)) MB)"
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "Setup exit code $($p.ExitCode)" }
+          $app = "C:\Program Files\Proyecta\ProyectaPC.exe"
+          $sun = "C:\Program Files\Sunshine\sunshine.exe"
+          if (-not (Test-Path $app)) { throw "Proyecta PC not installed" }
+          if (-not (Test-Path $sun)) { Get-ChildItem 'C:\Program Files*\Sunshine*' -ErrorAction SilentlyContinue; throw "Sunshine not installed" }
+          if (-not (Test-Path C:\ProgramData\Proyecta\sunshine.json)) { throw "No PC-wide Sunshine account" }
+          sc.exe query SunshineService
+          Select-String -Path "C:\Program Files\Sunshine\config\sunshine.conf" -Pattern 'system_tray|origin_web_ui_allowed|keyboard|mouse'
+          $ready = $false
+          for ($i = 0; $i -lt 24 -and -not $ready; $i++) {
+            $s = Start-Process $app -ArgumentList '--sunshine-status' -Wait -PassThru
+            $ready = $s.ExitCode -eq 0
+            if (-not $ready) { Start-Sleep 5 }
+          }
+          if (-not $ready) { Get-Content install.log -Tail 40; throw "Proyecta cannot use Sunshine after a silent install" }
+          Write-Host "Sunshine ready for Proyecta"
+
+          $p = Start-Process "C:\Program Files\Proyecta\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          # The uninstaller copies itself to a temporary folder; wait until the files are gone
+          for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep 1 }
+          if (Test-Path $app) { throw "Proyecta PC still installed" }
+          if (Test-Path $sun) { throw "Sunshine still installed" }
+          if (Test-Path C:\ProgramData\Proyecta\sunshine.json) { throw "PC-wide account left behind" }
+          sc.exe query SunshineService
+          if ($LASTEXITCODE -eq 0) { throw "Sunshine service left behind" }
+          Write-Host "Uninstalled cleanly"
 
       - name: Upload exe
         uses: actions/upload-artifact@v7

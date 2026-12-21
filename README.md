@@ -69,17 +69,17 @@ La misma APK sirve en celulares y tablets, pero ahí se usa para **mostrar algo 
 
 ## Probarlo
 
-**En el computador (Windows, Linux o macOS):**
-1. Instala [Sunshine](https://github.com/LizardByte/Sunshine/releases) y crea el usuario de su interfaz web (https://localhost:47990).
-2. En Sunshine, desactiva teclado, mouse y control remoto si solo vas a mostrar la pantalla (Configuración → Input).
+**En el computador:**
+- **Windows:** instala `ProyectaPC-Setup-x.y.z.exe` (ver abajo). Trae Sunshine incluido, así que no hay que instalar nada más.
+- **Linux o macOS** (sin Proyecta PC): instala [Sunshine](https://github.com/LizardByte/Sunshine/releases), crea el usuario de su interfaz web (https://localhost:47990) y desactiva teclado, mouse y control remoto si solo vas a mostrar la pantalla (Configuración → Input).
 
 **En la TV:**
 1. Instala el APK (en GitHub: Actions → la última ejecución → artefacto `proyecta-tv-debug-apk`) con *Downloader* o `adb install`.
 2. Abre **Proyecta TV**. Verás su nombre y su dirección IP.
 
 **Transmitir con Proyecta PC (Windows):**
-1. Descarga `ProyectaPC.exe` (en GitHub: Actions → la última ejecución → artefacto `proyecta-pc-windows`) y ábrelo.
-2. Si falta Sunshine, presiona **Instalar Sunshine**: la app descarga el instalador oficial y lo abre. Después presiona **Configurar** y acepta el permiso de administrador (solo una vez). La app crea un usuario propio para Sunshine con una contraseña aleatoria que nadie más conoce, desactiva el control del PC desde la TV y bloquea la interfaz web de Sunshine: solo responde desde este computador y nadie puede iniciar sesión en ella. (No se puede apagar del todo porque Proyecta usa su API local para aprobar el PIN.)
+1. Descarga e instala `ProyectaPC-Setup-x.y.z.exe` (en Releases, o en GitHub: Actions → la última ejecución → artefacto `proyecta-pc-installer`). Pide permiso de administrador una vez, se instala para todos los usuarios del computador y **trae Sunshine incluido**: lo instala y lo configura sin mostrar ventanas, sin ícono junto al reloj y sin que nadie tenga que entrar a Sunshine. Si Sunshine ya estaba instalado, se usa ese y no se toca; entonces basta con presionar **Configurar** la primera vez. Al desinstalar Proyecta PC también se quita el Sunshine que instaló (no uno que ya estuviera antes). Si instalabas Proyecta 0.5 o anterior (por usuario), el instalador quita esa copia y conserva tus TVs.
+2. Sin instalador (solo `ProyectaPC.exe`): si falta Sunshine, presiona **Instalar Sunshine**: la app descarga el instalador oficial y lo abre. Después presiona **Configurar** y acepta el permiso de administrador (solo una vez). En los dos casos la app crea un usuario propio para Sunshine con una contraseña aleatoria que nadie más conoce, desactiva el control del PC desde la TV y bloquea la interfaz web de Sunshine: solo responde desde este computador y nadie puede iniciar sesión en ella. (No se puede apagar del todo porque Proyecta usa su API local para aprobar el PIN.)
 3. Elige la TV en la lista (o **Agregar TV** con su código de sala o IP) y presiona **Transmitir**. La primera vez, escribe el PIN que muestra la TV.
 4. Desde la segunda vez no hay PIN: la TV queda **Emparejada**, aparece primero en la lista y ya viene elegida, así que basta con presionar **Transmitir**. Si la TV cambia de IP, el emisor la vuelve a encontrar por su identificador. En *Menú → TVs usadas y emparejadas* (o con clic derecho sobre una TV) se puede olvidar una TV; entonces Sunshine la desempareja y la próxima vez pide el PIN.
 5. **Varias TVs a la vez:** mientras transmites, elige otra TV en la lista y presiona **Mostrar también en…**. Pantalla negra y Congelar se aplican a todas; **Detener en todas** las libera, y con clic derecho sobre una TV se detiene solo esa. (Sunshine envía la misma pantalla a cada TV; con muchas TVs el computador y la red trabajan más.)
@@ -92,7 +92,8 @@ La misma APK sirve en celulares y tablets, pero ahí se usa para **mostrar algo 
 
 Otras funciones de Proyecta PC:
 - Muestra el nombre de la red y avisa si Windows la trata como **pública** (bloquea la búsqueda de TVs), con un botón para cambiarla a privada.
-- Al configurar Sunshine agrega reglas de firewall limitadas a la red local.
+- Al configurar Sunshine agrega reglas de firewall limitadas a la red local. La cuenta de Sunshine que usa Proyecta sirve para todos los usuarios de Windows del computador.
+- Para TI: `ProyectaPC.exe --sunshine-status` termina con código 0 si Sunshine está instalado, funcionando y listo para Proyecta. El instalador acepta `/VERYSILENT` para instalar en muchos equipos.
 - **Menú → Elegir la pantalla que se muestra** cuando el computador tiene dos monitores.
 - **Menú → Diagnóstico**: revisa Sunshine, firewall, perfil de red y cada TV, con un botón para copiar el informe.
 - **Menú → Inventario de TVs (TI)**: todas las TVs de la red con su sala, versión (marca las desactualizadas), estado, horario y uso de la semana; se exporta a CSV y cada fila abre «Configurar».
