@@ -1,5 +1,5 @@
 ; Inno Setup script for Proyecta PC. Built by CI:
-;   iscc /DAppVersion=0.4.0 /DSourceExe=..\..\publish\ProyectaPC.exe ProyectaPC.iss
+;   iscc /DAppVersion=0.5.0 /DSourceExe=..\..\publish\ProyectaPC.exe ProyectaPC.iss
 ; Installs for the current user only, so no administrator prompt is needed to install.
 
 #ifndef AppVersion
