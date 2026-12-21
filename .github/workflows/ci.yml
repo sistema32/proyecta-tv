@@ -308,6 +308,7 @@ jobs:
           sc.exe query SunshineService
           if ($LASTEXITCODE -eq 0) { throw "Sunshine service left behind" }
           Write-Host "Uninstalled cleanly"
+          exit 0
 
       - name: Upload exe
         uses: actions/upload-artifact@v7
