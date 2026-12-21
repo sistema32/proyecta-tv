@@ -206,6 +206,30 @@ PY
     fail "The TV could not decode the phone's video"
   fi
   echo "Phone screen passed"
+
+  # The phone app's own sending code (9.8): the phone screen of this same emulator sends a
+  # picture to its TV app, the way a phone in the room does
+  adb shell am start -n "$PKG/com.limelight.proyecta.SenderActivity" -a android.intent.action.SEND -t image/png \
+    --es demo send --es tv 127.0.0.1 --es token "$token"
+  sent=""
+  for i in $(seq 1 20); do
+    sleep 1
+    curl -sf --max-time 5 http://127.0.0.1:47900/api/v1/info > "$OUT/info-phone.json" || continue
+    if python3 - "$OUT/info-phone.json" <<'PY'
+import json, sys
+show = json.load(open(sys.argv[1])).get("show")
+sys.exit(0 if show and show["count"] == 1 and len(show["files"]) == 1 and show["files"][0].endswith(".jpg") else 1)
+PY
+    then sent=yes; break; fi
+  done
+  echo "info after the phone sent: $(cat "$OUT/info-phone.json")"
+  [ -n "$sent" ] || fail "The picture from the phone screen did not reach the TV"
+  sleep 2
+  adb exec-out screencap -p > "$OUT/phone-send.png"
+  base64 -w 76 "$OUT/phone-send.png" | sed 's/^/PHONE_SEND_PNG:/'
+  adb shell input keyevent KEYCODE_BACK
+  sleep 2
+  echo "Phone to TV passed"
 fi
 
 # Portrait (phones, tablets, vertical screens): the home screen switches layout without

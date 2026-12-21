@@ -140,6 +140,10 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
         if (!BuildConfig.DEBUG || which == null) {
             return;
         }
+        if (which.equals("send")) {
+            demoSend(intent.getStringExtra("tv"), intent.getStringExtra("token"));
+            return;
+        }
         SenderTvs.Tv tv = tvs.seen("demo", "Sala 3", "192.168.1.50", ControlServer.DEFAULT_PORT, "idle", false);
         selected = tv;
         switch (which) {
@@ -164,6 +168,38 @@ public class SenderActivity extends Activity implements TvFinder.Listener {
             default:
                 break;
         }
+    }
+
+    /**
+     * Debug builds only, for CI: sends a picture drawn here to the TV at address (the TV app on
+     * the same emulator), through the same code as a photo from the gallery.
+     */
+    private void demoSend(String address, String token) {
+        if (address == null) {
+            return;
+        }
+        SenderTvs.Tv tv = tvs.seen("ci", "TV de prueba", address, ControlServer.DEFAULT_PORT, "idle", false);
+        tv.token = token != null ? token : "";
+        selected = tv;
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(1280, 720, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(b);
+        c.drawColor(0xFF1B5E20);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFFFFFFFF);
+        p.setTextSize(72);
+        p.setTextAlign(android.graphics.Paint.Align.CENTER);
+        c.drawText("Enviado desde el celular", 640, 380, p);
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(PhotoProvider.photoFile(this))) {
+            b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out);
+        } catch (IOException e) {
+            message(e.toString());
+            return;
+        } finally {
+            b.recycle();
+        }
+        List<Uri> uris = new ArrayList<>();
+        uris.add(PhotoProvider.photoUri(this));
+        startSend(uris);
     }
 
     /** At most 560dp wide, so a tablet shows a column instead of stretched cards. */
