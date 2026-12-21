@@ -42,7 +42,9 @@ for key in ("id", "name", "state"):
     assert key in info, key
 PY
 
-curl -sf --max-time 5 http://127.0.0.1:47900/ | grep -q "Proyecta" || fail "Phone page does not mention Proyecta"
+# Saved first: "grep -q" stops reading at the first match, and curl's broken pipe would fail the pipeline
+curl -sf --max-time 5 http://127.0.0.1:47900/ > "$OUT/phone-page.html" || fail "The phone page did not load"
+grep -q "Proyecta" "$OUT/phone-page.html" || fail "Phone page does not mention Proyecta"
 
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H 'Content-Type: application/json' \
   -d '{"mode":"black"}' http://127.0.0.1:47900/api/v1/screen)
