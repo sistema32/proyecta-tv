@@ -1,6 +1,7 @@
 package com.limelight.proyecta;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.json.JSONException;
@@ -138,6 +139,32 @@ public class ControlServerTest {
         assertEquals(200, call("POST", "/api/v1/screen", "{\"mode\":\"freeze\"}").status);
         assertEquals("freeze", lastScreenMode);
         assertEquals(403, call("POST", "/api/v1/config", "{\"adminPin\":\"0000\"}").status);
+    }
+
+    /** Proyecta PC (.NET PostAsJsonAsync) sends JSON chunked, with no Content-Length. */
+    @Test
+    public void chunkedBodyIsRead() throws Exception {
+        URL url = new URL("http://127.0.0.1:" + server.getPort() + "/api/v1/screen");
+        HttpURLConnection c = (HttpURLConnection) url.openConnection(java.net.Proxy.NO_PROXY);
+        c.setRequestMethod("POST");
+        c.setConnectTimeout(3000);
+        c.setReadTimeout(5000);
+        c.setDoOutput(true);
+        c.setChunkedStreamingMode(4);
+        try (OutputStream out = c.getOutputStream()) {
+            out.write("{\"mode\":\"black\"}".getBytes(StandardCharsets.UTF_8));
+        }
+        assertEquals(200, c.getResponseCode());
+        assertEquals("black", lastScreenMode);
+    }
+
+    @Test
+    public void readsChunks() throws Exception {
+        byte[] wire = "5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\nX-Trailer: a\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1);
+        assertEquals("hello world", new String(ControlServer.readChunked(new java.io.ByteArrayInputStream(wire), 100),
+                StandardCharsets.UTF_8));
+        assertNull(ControlServer.readChunked(new java.io.ByteArrayInputStream(wire), 8));
+        assertNull(ControlServer.readChunked(new java.io.ByteArrayInputStream("zz\r\n".getBytes(StandardCharsets.ISO_8859_1)), 100));
     }
 
     @Test

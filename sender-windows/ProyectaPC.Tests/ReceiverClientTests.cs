@@ -58,3 +58,14 @@ public class CommonScreenTests
         Assert.Null(ProyectaPC.Services.ReceiverClient.CommonScreen(Array.Empty<string>()));
     }
 }
+
+public class JsonBodyTests
+{
+    [Fact]
+    public void SaysHowLongItIs()
+    {
+        using var body = ProyectaPC.Services.ReceiverClient.JsonBody(new { mode = "black" });
+        Assert.Equal("{\"mode\":\"black\"}", body.ReadAsStringAsync().Result);
+        Assert.Equal(16, body.Headers.ContentLength);
+    }
+}

@@ -215,6 +215,69 @@ public class ControlServer {
         }
     }
 
+    /**
+     * Reads a body sent with "Transfer-Encoding: chunked": hexadecimal sizes, each followed by
+     * that many bytes, until a size of 0. Null if it is longer than max or malformed.
+     */
+    static byte[] readChunked(InputStream in, int max) throws IOException {
+        java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+        while (true) {
+            String sizeLine = readLine(in);
+            if (sizeLine == null) {
+                return null;
+            }
+            int semicolon = sizeLine.indexOf(';');
+            String hex = (semicolon >= 0 ? sizeLine.substring(0, semicolon) : sizeLine).trim();
+            int size;
+            try {
+                size = Integer.parseInt(hex, 16);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+            if (size < 0 || body.size() + size > max) {
+                return null;
+            }
+            if (size == 0) {
+                // Trailers, up to the empty line
+                String line;
+                do {
+                    line = readLine(in);
+                } while (line != null && !line.isEmpty());
+                return body.toByteArray();
+            }
+            byte[] chunk = new byte[size];
+            int got = 0;
+            while (got < size) {
+                int r = in.read(chunk, got, size - got);
+                if (r < 0) {
+                    return null;
+                }
+                got += r;
+            }
+            body.write(chunk);
+            if (readLine(in) == null) {
+                return null;
+            }
+        }
+    }
+
+    /** One line ending in CRLF (or LF), without it; null at the end of the stream or if over 256 bytes. */
+    private static String readLine(InputStream in) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        int c;
+        while ((c = in.read()) >= 0) {
+            if (c == '\n') {
+                int n = sb.length();
+                return n > 0 && sb.charAt(n - 1) == '\r' ? sb.substring(0, n - 1) : sb.toString();
+            }
+            if (sb.length() > 256) {
+                return null;
+            }
+            sb.append((char) c);
+        }
+        return null;
+    }
+
     private void handleClient(Socket client) {
         try {
             client.setSoTimeout(SOCKET_TIMEOUT_MS);
@@ -244,11 +307,17 @@ public class ControlServer {
 
             long contentLength = 0;
             boolean expectContinue = false;
+            boolean chunked = false;
             for (int i = 1; i < lines.length; i++) {
                 int colon = lines[i].indexOf(':');
                 if (colon > 0 && lines[i].substring(0, colon).trim().equalsIgnoreCase("Expect")
                         && lines[i].substring(colon + 1).trim().equalsIgnoreCase("100-continue")) {
                     expectContinue = true;
+                }
+                if (colon > 0 && lines[i].substring(0, colon).trim().equalsIgnoreCase("Transfer-Encoding")
+                        && lines[i].substring(colon + 1).trim().toLowerCase(Locale.ROOT).contains("chunked")) {
+                    // .NET's PostAsJsonAsync (Proyecta PC) sends JSON this way, with no length
+                    chunked = true;
                 }
                 if (colon > 0 && lines[i].substring(0, colon).trim().equalsIgnoreCase("Content-Length")) {
                     try {
@@ -285,15 +354,30 @@ public class ControlServer {
                 return;
             }
 
-            int length = (int) contentLength;
-            byte[] bodyBytes = new byte[length];
-            int read = 0;
-            while (read < length) {
-                int r = in.read(bodyBytes, read, length - read);
-                if (r < 0) {
-                    break;
+            byte[] bodyBytes;
+            int read;
+            if (chunked) {
+                if (expectContinue) {
+                    out.write("HTTP/1.1 100 Continue\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+                    out.flush();
                 }
-                read += r;
+                bodyBytes = readChunked(in, MAX_BODY_BYTES);
+                if (bodyBytes == null) {
+                    writeResponse(out, Response.of(413, "error", "Body too large or malformed"));
+                    return;
+                }
+                read = bodyBytes.length;
+            } else {
+                int length = (int) contentLength;
+                bodyBytes = new byte[length];
+                read = 0;
+                while (read < length) {
+                    int r = in.read(bodyBytes, read, length - read);
+                    if (r < 0) {
+                        break;
+                    }
+                    read += r;
+                }
             }
 
             JSONObject body = new JSONObject();

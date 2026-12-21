@@ -135,8 +135,8 @@ public sealed class ReceiverClient
 
     public async Task<(HttpStatusCode Status, ReceiverResponse Body)> CastAsync(string senderName, CancellationToken ct = default)
     {
-        var resp = await Http.PostAsJsonAsync(_baseUrl + "/api/v1/cast",
-            new { sender = senderName, port = 47989, app = "Desktop" }, ct);
+        using var content = JsonBody(new { sender = senderName, port = 47989, app = "Desktop" });
+        var resp = await Http.PostAsync(_baseUrl + "/api/v1/cast", content, ct);
         return (resp.StatusCode, await ReadBody(resp, ct));
     }
 
@@ -149,7 +149,8 @@ public sealed class ReceiverClient
     /// <summary>mode: live, black or freeze.</summary>
     public async Task<(HttpStatusCode Status, ReceiverResponse Body)> SetScreenAsync(string mode, CancellationToken ct = default)
     {
-        var resp = await Http.PostAsJsonAsync(_baseUrl + "/api/v1/screen", new { mode }, ct);
+        using var content = JsonBody(new { mode });
+        var resp = await Http.PostAsync(_baseUrl + "/api/v1/screen", content, ct);
         return (resp.StatusCode, await ReadBody(resp, ct));
     }
 
@@ -430,6 +431,14 @@ public sealed class ReceiverClient
                "bloqueando la comunicación entre equipos (aislamiento de clientes, común en Wi-Fi de colegios). " +
                "Prueba con la red cableada o pide a TI que permita la comunicación entre equipos.";
     }
+
+    /// <summary>
+    /// A JSON body with its length. PostAsJsonAsync sends JSON in chunks with no length, which
+    /// Proyecta TV 0.7 and older read as an empty body: "Pantalla negra" and "Congelar" were
+    /// refused and the TV did not get the computer's name.
+    /// </summary>
+    public static StringContent JsonBody(object value) =>
+        new(System.Text.Json.JsonSerializer.Serialize(value), System.Text.Encoding.UTF8, "application/json");
 
     /// <summary>
     /// The screen mode (live, black, freeze) every TV showing this computer reports, or null when

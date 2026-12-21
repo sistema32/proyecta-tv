@@ -49,6 +49,10 @@ grep -q "Proyecta" "$OUT/phone-page.html" || fail "Phone page does not mention P
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H 'Content-Type: application/json' \
   -d '{"mode":"black"}' http://127.0.0.1:47900/api/v1/screen)
 [ "$code" = 409 ] || fail "/api/v1/screen without a stream answered $code, expected 409"
+# Proyecta PC sends JSON chunked, with no length: the TV must read it (an empty body is a 400)
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H 'Content-Type: application/json' \
+  -H 'Transfer-Encoding: chunked' -d '{"mode":"black"}' http://127.0.0.1:47900/api/v1/screen)
+[ "$code" = 409 ] || fail "A chunked /api/v1/screen answered $code, expected 409 (the TV did not read the body)"
 
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:47900/nothing)
 [ "$code" = 404 ] || fail "Unknown path answered $code, expected 404"
