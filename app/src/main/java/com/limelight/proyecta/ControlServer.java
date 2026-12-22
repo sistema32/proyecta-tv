@@ -30,6 +30,7 @@ import java.util.Locale;
  *   POST /api/v1/mirror  -> a phone shows its screen or camera live (video on TCP 47901)
  *   POST /api/v1/stop    -> stop the current stream ({token} from a phone the TV approved)
  *   POST /api/v1/screen  -> black out or freeze the TV picture (current sender only)
+ *   POST /api/v1/apps    -> the apps the TV may ask the casting computer to open (current sender only)
  *   POST /api/v1/config  -> change the TV's settings (administrator PIN or approval on the TV)
  *   POST /api/v1/show    -> ask to show files (pictures, PDF, videos); approval on the TV the first time
  *   PUT  /api/v1/show/file?s=SESSION&i=INDEX -> the bytes of one file (raw body)
@@ -108,6 +109,14 @@ public class ControlServer {
 
         /** A phone asks to show its screen or camera live: {sender, token, kind}. */
         default Response onMirror(InetAddress sender, JSONObject request) {
+            return Response.of(404, "error", "Not found");
+        }
+
+        /**
+         * The casting computer lists the apps its IT allowed to open from the TV, and reports the
+         * request it handled: {apps: [names], done: id}.
+         */
+        default Response onApps(InetAddress sender, JSONObject request) {
             return Response.of(404, "error", "Not found");
         }
     }
@@ -425,6 +434,8 @@ public class ControlServer {
                 response = handler.onKeyPress(sender, body);
             } else if (path.equals("/api/v1/mirror") && method.equals("POST")) {
                 response = handler.onMirror(sender, body);
+            } else if (path.equals("/api/v1/apps") && method.equals("POST")) {
+                response = handler.onApps(sender, body);
             } else {
                 response = Response.of(404, "error", "Not found");
             }

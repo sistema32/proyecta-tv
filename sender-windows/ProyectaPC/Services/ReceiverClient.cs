@@ -20,6 +20,8 @@ public sealed class ReceiverInfo
     [JsonPropertyName("roomCode")] public string? RoomCode { get; set; }
     /// <summary>While streaming: live, black or freeze.</summary>
     [JsonPropertyName("screen")] public string? Screen { get; set; }
+    /// <summary>While streaming this computer: an app someone asked for in the TV's menu.</summary>
+    [JsonPropertyName("appRequest")] public AppRequestInfo? AppRequest { get; set; }
     /// <summary>While the TV shows files: which slide, and whether it is this computer's slideshow.</summary>
     [JsonPropertyName("show")] public ShowInfo? Show { get; set; }
     /// <summary>The app version on the TV (for the IT inventory).</summary>
@@ -32,6 +34,12 @@ public sealed class ReceiverInfo
     [JsonPropertyName("decoders")] public DecodersInfo? Decoders { get; set; }
     /// <summary>Countdown and message on the TV.</summary>
     [JsonPropertyName("overlay")] public OverlayInfo? Overlay { get; set; }
+}
+
+public sealed class AppRequestInfo
+{
+    [JsonPropertyName("id")] public long Id { get; set; }
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
 }
 
 public sealed class DecodersInfo
@@ -147,6 +155,14 @@ public sealed class ReceiverClient
     }
 
     /// <summary>mode: live, black or freeze.</summary>
+    /// <summary>Tells the TV which apps it may ask to open here, and which request was handled (0 if none).</summary>
+    public async Task<HttpStatusCode> SetAppsAsync(IEnumerable<string> names, long done, CancellationToken ct = default)
+    {
+        using var content = JsonBody(new { apps = names.ToArray(), done });
+        using var resp = await Http.PostAsync(_baseUrl + "/api/v1/apps", content, ct);
+        return resp.StatusCode;
+    }
+
     public async Task<(HttpStatusCode Status, ReceiverResponse Body)> SetScreenAsync(string mode, CancellationToken ct = default)
     {
         using var content = JsonBody(new { mode });

@@ -427,4 +427,6 @@ If it says the package conflicts or the signatures differ, the new version was s
     <string name="stream_menu_stop_message">The TV stops showing this and goes back to its home screen.</string>
     <string name="stream_menu_stop_yes">Stop</string>
     <string name="stream_menu_keep">Keep showing</string>
+    <string name="stream_menu_open_app">Open an app on the computer…</string>
+    <string name="stream_menu_opening_app">Opening %1$s on the computer…</string>
 </resources>

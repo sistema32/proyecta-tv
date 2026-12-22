@@ -371,6 +371,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 SlideKeys.reset();
                 streamEnded();
                 StreamHooks.screenMode = StreamHooks.MODE_LIVE;
+                StreamHooks.resetApps();
                 stateLock.notifyAll();
             }
             if (state == State.IDLE) {
@@ -905,6 +906,14 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                     }
                     if (state == State.STREAMING) {
                         o.put("screen", StreamHooks.screenMode);
+                        // An app asked for from the TV's menu, for the computer being shown
+                        String appName = StreamHooks.appRequestName;
+                        if (appName != null && host.equals(streamingHost)) {
+                            JSONObject request = new JSONObject();
+                            request.put("id", StreamHooks.appRequestId);
+                            request.put("name", appName);
+                            o.put("appRequest", request);
+                        }
                     }
                     if (SlideshowActivity.State.active) {
                         JSONObject show = new JSONObject();
@@ -1443,6 +1452,35 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
     }
 
     @Override
+    public ControlServer.Response onApps(InetAddress sender, JSONObject request) {
+        java.util.List<String> names;
+        try {
+            names = AppNames.parse(request.optJSONArray("apps"));
+        } catch (IllegalArgumentException e) {
+            return ControlServer.Response.of(400, "error", e.getMessage());
+        }
+        synchronized (stateLock) {
+            if (state != State.STREAMING) {
+                return ControlServer.Response.of(409, state.name().toLowerCase(java.util.Locale.ROOT), "Not streaming");
+            }
+            if (streamingHost != null && !streamingHost.equals(sender.getHostAddress())) {
+                return ControlServer.Response.of(403, "error", "Only the current sender can list its apps");
+            }
+        }
+        StreamHooks.apps = java.util.Collections.unmodifiableList(names);
+        long done = request.optLong("done", 0);
+        if (done != 0 && done == StreamHooks.appRequestId) {
+            StreamHooks.appRequestName = null;
+        }
+        JSONObject o = new JSONObject();
+        try {
+            o.put("state", "streaming");
+            o.put("apps", names.size());
+        } catch (JSONException ignored) {}
+        return new ControlServer.Response(200, o);
+    }
+
+    @Override
     public ControlServer.Response onScreen(InetAddress sender, JSONObject request) {
         String mode = request.optString("mode", "");
         if (!mode.equals(StreamHooks.MODE_LIVE) && !mode.equals(StreamHooks.MODE_BLACK)
@@ -1685,6 +1723,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 state = State.STREAMING;
                 streamingHost = host;
                 StreamHooks.screenMode = StreamHooks.MODE_LIVE;
+                StreamHooks.resetApps();
                 streamStartedAt = System.currentTimeMillis();
                 usage.cast(UsageLog.date(streamStartedAt));
                 receiverPrefs.setUsageLog(usage.toJson());
@@ -1779,6 +1818,7 @@ public class ReceiverActivity extends Activity implements ControlServer.Handler 
                 SlideKeys.reset();
                 streamEnded();
                 StreamHooks.screenMode = StreamHooks.MODE_LIVE;
+                StreamHooks.resetApps();
             }
         }
     }

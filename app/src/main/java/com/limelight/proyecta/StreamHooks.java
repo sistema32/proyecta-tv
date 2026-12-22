@@ -50,6 +50,19 @@ public class StreamHooks {
      */
     public static volatile String screenMode = MODE_LIVE;
 
+    /** Apps the casting computer lets the TV open on it (its IT's list), or empty. */
+    public static volatile java.util.List<String> apps = java.util.Collections.emptyList();
+
+    /** An app asked for from the TV's menu, until the computer reports it opened: id and name. */
+    public static volatile long appRequestId;
+    public static volatile String appRequestName;
+
+    /** Forgets the apps and any request when a stream ends or starts. */
+    public static void resetApps() {
+        apps = java.util.Collections.emptyList();
+        appRequestName = null;
+    }
+
     /** How long the takeover question stays on screen before it counts as "no". */
     public static final int APPROVAL_TIMEOUT_MS = 30000;
 
@@ -138,7 +151,30 @@ public class StreamHooks {
                 () -> setMode(MODE_FREEZE.equals(screenMode) ? MODE_LIVE : MODE_FREEZE));
         menu.add(MODE_BLACK.equals(screenMode) ? R.string.stream_menu_show : R.string.stream_menu_black,
                 () -> setMode(MODE_BLACK.equals(screenMode) ? MODE_LIVE : MODE_BLACK));
+        if (!apps.isEmpty()) {
+            menu.add(R.string.stream_menu_open_app, this::chooseApp);
+        }
         menu.addStop(activity::finish);
+    }
+
+    /** The computer opens the app on its screen within a few seconds (it checks every 3 s). */
+    private void chooseApp() {
+        final java.util.List<String> list = new java.util.ArrayList<>(apps);
+        TeacherMode t = StreamMenu.teacher;
+        if (t != null && t.isActive(System.currentTimeMillis())) {
+            android.widget.Toast.makeText(activity, R.string.stream_menu_teacher_decides, android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle(R.string.stream_menu_open_app)
+                .setItems(list.toArray(new String[0]), (d, which) -> {
+                    appRequestName = list.get(which);
+                    appRequestId = System.currentTimeMillis();
+                    android.widget.Toast.makeText(activity,
+                            activity.getString(R.string.stream_menu_opening_app, list.get(which)),
+                            android.widget.Toast.LENGTH_LONG).show();
+                })
+                .show();
     }
 
     public void release() {

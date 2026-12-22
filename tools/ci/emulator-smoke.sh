@@ -53,6 +53,13 @@ code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H 'Content-T
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H 'Content-Type: application/json' \
   -H 'Transfer-Encoding: chunked' -d '{"mode":"black"}' http://127.0.0.1:47900/api/v1/screen)
 [ "$code" = 409 ] || fail "A chunked /api/v1/screen answered $code, expected 409 (the TV did not read the body)"
+# Apps the TV may ask the casting computer to open: only while it casts, and checked names
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H 'Content-Type: application/json' \
+  -d '{"apps":["GeoGebra"]}' http://127.0.0.1:47900/api/v1/apps)
+[ "$code" = 409 ] || fail "/api/v1/apps without a stream answered $code, expected 409"
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H 'Content-Type: application/json' \
+  -d '{"apps":[""]}' http://127.0.0.1:47900/api/v1/apps)
+[ "$code" = 400 ] || fail "/api/v1/apps with an empty name answered $code, expected 400"
 
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:47900/nothing)
 [ "$code" = 404 ] || fail "Unknown path answered $code, expected 404"

@@ -62,6 +62,12 @@ public partial class App : Application
             Shutdown(SunshineManager.SetDisplay(args[1] == "auto" ? "" : args[1], args.Length == 3 && args[2] == "extend"));
             return;
         }
+        // The apps the TV may open here: only an administrator changes the list
+        if (args.Length == 2 && args[0] == "--save-apps")
+        {
+            Shutdown(TvApps.Save(args[1]));
+            return;
+        }
         // The TV as a second screen: install or remove the virtual monitor (elevated)
         if (args.Length == 1 && args[0] == "--install-vdd")
         {

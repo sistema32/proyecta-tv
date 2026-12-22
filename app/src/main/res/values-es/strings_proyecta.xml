@@ -427,4 +427,6 @@ Si dice que el paquete está en conflicto o que las firmas no coinciden, la vers
     <string name="stream_menu_stop_message">La TV deja de mostrar esto y vuelve a la pantalla de inicio.</string>
     <string name="stream_menu_stop_yes">Detener</string>
     <string name="stream_menu_keep">Seguir mostrando</string>
+    <string name="stream_menu_open_app">Abrir una app en el computador…</string>
+    <string name="stream_menu_opening_app">Abriendo %1$s en el computador…</string>
 </resources>

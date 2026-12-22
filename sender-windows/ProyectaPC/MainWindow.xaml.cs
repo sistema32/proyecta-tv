@@ -356,6 +356,8 @@ public partial class MainWindow : Window
         new OverlayWindow(this, tv, _settings).Show();
     }
 
+    private void MenuTvApps_Click(object sender, RoutedEventArgs e) => new TvAppsWindow(this).ShowDialog();
+
     private void MenuDiagnostics_Click(object sender, RoutedEventArgs e) =>
         new DiagnosticsWindow(this, _sunshine, _settings).ShowDialog();
 
@@ -1135,6 +1137,7 @@ public partial class MainWindow : Window
                 {
                     case "streaming":
                         RememberCast(tv, info);
+                        await OfferAppsAsync(tv, 0);
                         // The other TVs are in black or frozen: the new one joins in the same mode
                         if (_screenMode != "live")
                         {
@@ -1303,6 +1306,37 @@ public partial class MainWindow : Window
         }
     }
 
+    private long _lastAppRequest;
+
+    /// <summary>Sends the TV the names of the apps IT allows to open from it (nothing when none).</summary>
+    private static async Task OfferAppsAsync(TvEntry tv, long done)
+    {
+        var apps = TvApps.Load();
+        if (apps.Count == 0 && done == 0)
+        {
+            return;
+        }
+        try
+        {
+            await new ReceiverClient(tv.Address, tv.Port).SetAppsAsync(apps.Select(a => a.Name), done);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // The next check tries again
+        }
+    }
+
+    /// <summary>Someone at the TV asked for an app on the list: open it here, as this user.</summary>
+    private async Task OpenAppFromTvAsync(TvEntry tv, AppRequestInfo request)
+    {
+        _lastAppRequest = request.Id;
+        var opened = TvApps.Open(TvApps.Load(), request.Name);
+        TxtCastDetail.Text = opened
+            ? $"Se abrió «{request.Name}» desde {tv.Name}."
+            : $"{tv.Name} pidió «{request.Name}», que no está en la lista de apps de este computador.";
+        await OfferAppsAsync(tv, request.Id);
+    }
+
     /// <summary>Notices when a stream was ended from a TV (Back on the remote).</summary>
     private async Task RefreshCastingStateAsync()
     {
@@ -1333,6 +1367,10 @@ public partial class MainWindow : Window
                 if (info?.State == "streaming")
                 {
                     screens.Add(info.Screen ?? "live");
+                    if (info.AppRequest is { } request && request.Id != _lastAppRequest)
+                    {
+                        await OpenAppFromTvAsync(tv, request);
+                    }
                     continue;
                 }
             }

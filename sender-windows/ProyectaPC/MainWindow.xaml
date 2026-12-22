@@ -53,6 +53,7 @@
                         <MenuItem Header="TVs usadas y emparejadas…" Click="MenuKnownTvs_Click" />
                         <MenuItem Header="Configurar una TV…" Click="MenuConfigureTv_Click" />
                         <MenuItem Header="Inventario de TVs (TI)…" Click="MenuInventory_Click" />
+                        <MenuItem Header="Apps que se pueden abrir desde la TV (TI)…" Click="MenuTvApps_Click" />
                         <MenuItem Header="Diagnóstico" Click="MenuDiagnostics_Click" />
                         <Separator />
                         <MenuItem Header="Cómo usar" Click="Help_Click" />
