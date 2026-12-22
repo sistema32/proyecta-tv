@@ -1,0 +1,5 @@
+# Sunshine release the motor is built from (a stable release: LizardByte deletes pre-releases).
+# Keep in step with sender-windows/installer/sunshine.lock until the motor replaces it.
+repo=https://github.com/LizardByte/Sunshine
+tag=v2026.914.233613
+commit=63d35f702ee9e362e43263742981836ec0710384

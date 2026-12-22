@@ -1,0 +1,79 @@
+From: Proyecta TV <noreply@proyecta.invalid>
+Date: Tue, 22 Dec 2026 02:35:18 +0000
+Subject: [PATCH] Proyecta Motor: no web UI, minimal local API
+
+---
+ cmake/prep/options.cmake   |  6 ++++++
+ cmake/targets/common.cmake |  4 +++-
+ src/confighttp.cpp         | 12 ++++++++++++
+ 3 files changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/cmake/prep/options.cmake b/cmake/prep/options.cmake
+index a7f2e90..b3dfa3a 100644
+--- a/cmake/prep/options.cmake
++++ b/cmake/prep/options.cmake
+@@ -17,6 +17,12 @@ option(BUILD_WERROR "Enable -Werror flag." OFF)
+ option(SUNSHINE_CONFIGURE_ONLY "Configure special files only, then exit." OFF)
+ 
+ option(SUNSHINE_ENABLE_TRAY "Enable system tray icon." ON)
++# Proyecta Motor: Sunshine for Proyecta TV only. No web UI, and an API limited to pairing
++# (pin), paired clients (list, unpair) and logs (the list of displays).
++option(PROYECTA_MOTOR "Build Proyecta Motor (no web UI, minimal local API)." OFF)
++if(PROYECTA_MOTOR)
++    list(APPEND SUNSHINE_DEFINITIONS PROYECTA_MOTOR=1)
++endif()
+ 
+ if(WIN32)
+     option(SUNSHINE_USE_STATIC_QT
+diff --git a/cmake/targets/common.cmake b/cmake/targets/common.cmake
+index 19e1a9a..bde6730 100644
+--- a/cmake/targets/common.cmake
++++ b/cmake/targets/common.cmake
+@@ -47,7 +47,8 @@ else()
+     set(NPM_BUILD_HOMEBREW "")
+ endif()
+ 
+-#WebUI build
++#WebUI build (not in Proyecta Motor, which has no web UI)
++if(NOT PROYECTA_MOTOR)
+ find_program(NPM npm REQUIRED)
+ 
+ if(WIN32)
+@@ -93,6 +94,7 @@ add_custom_target(web-ui ALL
+         COMMAND "${CMAKE_COMMAND}" -E env "${NPM_PATH}" ${NPM_COMMAND} "${NPM}" ci ${NPM_INSTALL_FLAGS}
+         COMMAND "${CMAKE_COMMAND}" -E env "${NPM_PATH}" "SUNSHINE_BUILD_HOMEBREW=${NPM_BUILD_HOMEBREW}" "SUNSHINE_SOURCE_ASSETS_DIR=${NPM_SOURCE_ASSETS_DIR}" "SUNSHINE_ASSETS_DIR=${NPM_ASSETS_DIR}" ${NPM_COMMAND} "${NPM}" run build  # cmake-lint: disable=C0301
+         VERBATIM)
++endif()
+ 
+ # docs
+ if(BUILD_DOCS)
+diff --git a/src/confighttp.cpp b/src/confighttp.cpp
+index 1b47397..cafdbf5 100644
+--- a/src/confighttp.cpp
++++ b/src/confighttp.cpp
+@@ -2341,6 +2341,17 @@ namespace confighttp {
+     server.default_resource["PUT"] = bad_request_handler;
+     server.default_resource["GET"] = not_found_handler;
+ 
++#ifdef PROYECTA_MOTOR
++    // Proyecta Motor: only what Proyecta PC uses. No web pages, and nothing that changes the
++    // configuration or the apps (which could make Sunshine run commands as administrator),
++    // the password, or restarts Sunshine.
++    server.resource["^/api/clients/list$"]["GET"] = getClients;
++    server.resource["^/api/clients/unpair$"]["POST"] = unpair;
++    server.resource["^/api/pin$"]["DELETE"] = cancelPairing;
++    server.resource["^/api/pin$"]["GET"] = getPendingPairings;
++    server.resource["^/api/pin$"]["POST"] = savePin;
++    server.resource["^/api/logs$"]["GET"] = getLogs;
++#else
+     // web pages
+     server.resource["^/$"]["GET"] = page_handler("index.html");
+     server.resource["^/apps/?$"]["GET"] = page_handler("apps.html");
+@@ -2385,6 +2396,7 @@ namespace confighttp {
+     server.resource["^/images/sunshine.ico$"]["GET"] = getFaviconImage;
+     server.resource["^/images/logo-sunshine-45.png$"]["GET"] = getSunshineLogoImage;
+     server.resource["^/assets\\/.+$"]["GET"] = getAsset;
++#endif
+ 
+     server.config.reuse_address = true;
+     server.config.address = net::get_bind_address(address_family);

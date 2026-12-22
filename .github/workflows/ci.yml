@@ -224,6 +224,59 @@ jobs:
           path: smoke-out/
           if-no-files-found: ignore
 
+  motor:
+    name: Proyecta Motor (trimmed Sunshine)
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Built only when motor/ changes (upstream tag, patches or build script)
+      - name: Cached build
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: motor/dist
+          key: motor-${{ hashFiles('motor/UPSTREAM', 'motor/build.sh', 'motor/patches/**') }}
+
+      - name: Set up MSYS2
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-cppwinrt
+            mingw-w64-ucrt-x86_64-curl-winssl
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-miniupnpc
+            mingw-w64-ucrt-x86_64-nlohmann-json
+            mingw-w64-ucrt-x86_64-onevpl
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-MinHook
+
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: motor/build.sh
+
+      - name: Upload motor
+        uses: actions/upload-artifact@v7
+        with:
+          name: proyecta-motor
+          path: motor/dist/
+          if-no-files-found: error
+
   windows-sender:
     name: Windows sender (Proyecta PC)
     runs-on: windows-latest
