@@ -270,6 +270,44 @@ public static class VirtualDisplay
         return ((int)pathCount, any);
     }
 
+    /// <summary>
+    /// Where the virtual monitor is on the desktop while it is on (Sunshine turns it on for a
+    /// stream), or null when it is off.
+    /// </summary>
+    public static (int X, int Y, int Width, int Height)? Bounds()
+    {
+        if (GetDisplayConfigBufferSizes(QdcOnlyActivePaths, out var pathCount, out var modeCount) != 0)
+        {
+            return null;
+        }
+        var paths = new DisplayconfigPathInfo[pathCount];
+        var modes = new DisplayconfigModeInfo[modeCount];
+        if (QueryDisplayConfig(QdcOnlyActivePaths, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero) != 0)
+        {
+            return null;
+        }
+        for (var i = 0; i < pathCount; i++)
+        {
+            var index = paths[i].sourceInfo.modeInfoIdx;
+            if (IsVirtualMonitor(paths[i].targetInfo.adapterId, paths[i].targetInfo.id) && index < modeCount
+                && modes[index].infoType == ModeInfoTypeSource)
+            {
+                return SourceRect(modes[index]);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// A source mode's rectangle. Its union starts with width, height, pixel format and the
+    /// position (x, y): two 32-bit values in each of the first ulongs.
+    /// </summary>
+    private static (int X, int Y, int Width, int Height) SourceRect(DisplayconfigModeInfo mode) =>
+        SourceRect(mode.u0, mode.u1, mode.u2);
+
+    internal static (int X, int Y, int Width, int Height) SourceRect(ulong u0, ulong u1, ulong u2) =>
+        ((int)(uint)(u1 >> 32), (int)(uint)u2, (int)(uint)u0, (int)(uint)(u0 >> 32));
+
     private static bool IsVirtualMonitor(Luid adapter, uint targetId)
     {
         var name = new DisplayconfigTargetDeviceName();
@@ -299,6 +337,7 @@ public static class VirtualDisplay
     private const uint SdcSaveToDatabase = 0x200;
     private const uint SdcAllowChanges = 0x400;
     private const uint DisplayconfigDeviceInfoGetTargetName = 2;
+    private const uint ModeInfoTypeSource = 1;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct SpDevinfoData

@@ -46,6 +46,7 @@
                                   IsCheckable="True" Click="MenuAllowInput_Click" />
                         <MenuItem Header="Configurar Sunshine de nuevo" Click="MenuSetup_Click" />
                         <MenuItem Header="Elegir la pantalla que se muestra…" Click="MenuDisplay_Click" />
+                        <MenuItem Header="Mostrar solo una ventana en la TV…" Click="MenuSoloWindow_Click" />
                         <MenuItem Header="Pizarra sobre la pantalla (Ctrl+Alt+D)" Click="Whiteboard_Click" />
                         <MenuItem x:Name="MenuTeacher" Header="Modo profesor en la TV elegida" IsCheckable="True"
                                   Click="MenuTeacher_Click" />

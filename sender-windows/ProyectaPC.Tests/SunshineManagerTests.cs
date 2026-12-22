@@ -198,3 +198,24 @@ public class SunshineClientsTests
         Assert.False(VirtualDisplay.HasHardwareId("Root\\MttVDD2\0PCI\\VEN_10DE\0"));
     }
 }
+
+public class SoloWindowTests
+{
+    [Fact]
+    public void ReadsWhereTheVirtualMonitorIs()
+    {
+        // 1920×1080 to the right of a 2560-wide screen, one row down: x = 2560, y = -120
+        ulong u0 = 1920UL | (1080UL << 32);
+        ulong u1 = 21UL | ((ulong)(uint)2560 << 32);
+        ulong u2 = (uint)unchecked((uint)-120);
+        Assert.Equal((2560, -120, 1920, 1080), ProyectaPC.Services.VirtualDisplay.SourceRect(u0, u1, u2));
+    }
+
+    [Fact]
+    public void KnowsWhetherAWindowIsOnTheTv()
+    {
+        var tv = (2560, 0, 1920, 1080);
+        Assert.True(ProyectaPC.Services.WindowMover.Contains(tv, 3000, 500));
+        Assert.False(ProyectaPC.Services.WindowMover.Contains(tv, 1200, 500));
+    }
+}

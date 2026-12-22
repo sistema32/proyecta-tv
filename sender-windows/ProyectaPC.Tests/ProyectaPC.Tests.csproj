@@ -25,6 +25,7 @@
     <Compile Include="..\ProyectaPC\Services\Inventory.cs" Link="Services\Inventory.cs" />
     <Compile Include="..\ProyectaPC\Services\VirtualDisplay.cs" Link="Services\VirtualDisplay.cs" />
     <Compile Include="..\ProyectaPC\Services\TvApps.cs" Link="Services\TvApps.cs" />
+    <Compile Include="..\ProyectaPC\Services\WindowMover.cs" Link="Services\WindowMover.cs" />
     <None Include="..\..\tests\roomcode-vectors.txt" Link="roomcode-vectors.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

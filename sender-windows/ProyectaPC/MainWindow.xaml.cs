@@ -358,6 +358,66 @@ public partial class MainWindow : Window
 
     private void MenuTvApps_Click(object sender, RoutedEventArgs e) => new TvAppsWindow(this).ShowDialog();
 
+    // ---- Only one window on the TV (with the TV as a second screen) ----
+
+    private IntPtr _soloWindow;
+    private byte[]? _soloPlacement;
+
+    private void MenuSoloWindow_Click(object sender, RoutedEventArgs e)
+    {
+        if (!SunshineManager.ConfiguredToExtend())
+        {
+            if (MessageBox.Show(this,
+                    "Para mostrar solo una ventana, la TV tiene que ser una segunda pantalla (extender). " +
+                    "¿La eliges ahora en «Elegir la pantalla que se muestra»?",
+                    "Mostrar solo una ventana", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+            {
+                MenuDisplay_Click(sender, e);
+            }
+            return;
+        }
+        var picker = new WindowPickerWindow(this, _soloWindow);
+        if (picker.ShowDialog() != true || picker.Chosen is not { } chosen)
+        {
+            return;
+        }
+        EndSoloWindow();
+        _soloWindow = chosen;
+        ApplySoloWindow();
+    }
+
+    /// <summary>While casting: keeps the chosen window on the virtual monitor, which the TV shows.</summary>
+    private void ApplySoloWindow()
+    {
+        if (_soloWindow == IntPtr.Zero || _castingTo.Count == 0)
+        {
+            return;
+        }
+        if (!WindowMover.Exists(_soloWindow))
+        {
+            _soloWindow = IntPtr.Zero;
+            _soloPlacement = null;
+            return;
+        }
+        // The virtual monitor is on only while Sunshine streams it
+        if (VirtualDisplay.Bounds() is { } area && !WindowMover.IsInside(_soloWindow, area))
+        {
+            _soloPlacement ??= WindowMover.Placement(_soloWindow);
+            WindowMover.MoveTo(_soloWindow, area);
+        }
+    }
+
+    /// <summary>Puts the window back where it was and forgets it.</summary>
+    private void EndSoloWindow()
+    {
+        if (_soloWindow != IntPtr.Zero && _soloPlacement != null && WindowMover.Exists(_soloWindow))
+        {
+            WindowMover.Restore(_soloWindow, _soloPlacement);
+        }
+        _soloWindow = IntPtr.Zero;
+        _soloPlacement = null;
+    }
+
     private void MenuDiagnostics_Click(object sender, RoutedEventArgs e) =>
         new DiagnosticsWindow(this, _sunshine, _settings).ShowDialog();
 
@@ -993,6 +1053,8 @@ public partial class MainWindow : Window
             return;
         }
         _screenMode = "live";
+        // Not casting any more: the window shown alone goes back to its place
+        EndSoloWindow();
         ScreenButtons.Visibility = Visibility.Collapsed;
         BtnStop.Visibility = Visibility.Collapsed;
         BtnCast.Visibility = Visibility.Visible;
@@ -1381,6 +1443,7 @@ public partial class MainWindow : Window
             _castingTo.RemoveAll(c => SameTv(c, tv));
             changed = true;
         }
+        ApplySoloWindow();
         // Frozen or blacked out with the TV's remote: the buttons here follow, when every TV agrees
         var screen = ReceiverClient.CommonScreen(screens);
         if (screen != null && screen != _screenMode && !_busy && !_screenChanging)
