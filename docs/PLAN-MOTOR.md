@@ -1,6 +1,19 @@
 # Plan: «Proyecta Motor», un Sunshine recortado
 
-Estado: **plan**, sin código todavía. Revisado: antes de quitar piezas se evaluó qué funciones nuevas podrían reutilizarlas (ver «Antes de quitar»). Base estudiada: Sunshine `v2026.914.233613` (la versión que trae hoy el instalador de Proyecta PC).
+Estado: **fases 1 a 4 hechas** (ver «Hecho»). Base: Sunshine `v2026.914.233613`. Falta la fase 5 (firma y prueba en salas) y el seguimiento continuo (fase 6).
+
+## Hecho
+
+- **Compilación propia** (`motor/`, job `motor` de CI): MSYS2 UCRT64, unos 10 minutos, en caché mientras `motor/` no cambie. `sunshine.exe` pesa 38 MB y solo depende de `zlib1.dll`.
+- **Recorte** con `-DPROYECTA_MOTOR=ON`, en un solo parche chico:
+  - sin interfaz web ni npm, y sin bandeja;
+  - la API local solo tiene `/api/pin`, `/api/clients/list`, `/api/clients/unpair` y `/api/logs`. Configuración, apps (comandos como administrador), contraseña, reinicio y páginas web responden 404, comprobado en CI.
+  - **Diferencia con el plan:** se mantuvo la API local de Sunshine reducida en vez de un canal propio por named pipe. El parche queda mínimo y Proyecta PC no cambió su forma de emparejar.
+- **Port de Proyecta PC:** el instalador (58 MB, antes 79 MB) instala el motor en `Program Files\Proyecta\motor` como servicio `ProyectaMotor`, en el puerto 47789.
+  - Convive con un Sunshine oficial instalado por otra persona.
+  - Al actualizar desde la 0.6 o la 0.7, hereda la identidad y las TVs emparejadas, y quita el Sunshine que Proyecta había instalado. CI lo prueba con un PC que tiene la 0.7.0 real.
+- **Funciones B, C y E** funcionan sobre el motor; CI probó la segunda instancia en el puerto 47889.
+- **Pendiente:** la firma (el motor no está firmado) y probar en salas el video con NVIDIA, AMD e Intel.
 
 ## Qué se busca
 
