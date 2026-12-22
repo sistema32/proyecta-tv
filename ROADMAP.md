@@ -59,7 +59,7 @@ Estado actual (v0.4.0): **las fases 0 a 4 están implementadas**, además de emp
 | 7.1 Pantalla dividida | Investigado ([docs/INVESTIGACION-7.md](docs/INVESTIGACION-7.md)): cada TV mide cuántos videos decodifica a la vez (Diagnóstico, `/info` → `decoders`, columna «Pantalla dividida» del inventario). Moonlight admite una conexión por proceso; el siguiente paso es dos celulares lado a lado con el video propio de 9.6 |
 | 7.2 Extender el escritorio | Prototipo: Virtual Display Driver incluido en el instalador (huella fijada en `vdd.lock`), se instala desde «Elegir la pantalla»; Sunshine lo activa al transmitir (`dd_configuration_option = ensure_active`) y lo apaga al terminar. CI instala el driver en Windows. Falta probarlo en una sala |
 | 7.3 Emisor para macOS y Linux | Investigado: 12 de 14 servicios del PC son .NET multiplataforma. Siguiente paso: herramienta de línea de comandos `proyecta` |
-| 4.6 Motor propio (Sunshine recortado) | Planificado en [docs/PLAN-MOTOR.md](docs/PLAN-MOTOR.md): fork mínimo sin web, apps, bandeja, mandos, UPnP ni mDNS; canal local por named pipe; puertos propios para convivir con Sunshine. Faltan 3 decisiones |
+| 4.6 Motor propio (Sunshine recortado) | Planificado en [docs/PLAN-MOTOR.md](docs/PLAN-MOTOR.md): fork mínimo sin web, comandos previos, bandeja, mandos ni UPnP; conserva tacto y lápiz (paneles interactivos), un lanzador de apps fijo y mDNS apagado para funciones futuras; canal local por named pipe; puertos propios para convivir con Sunshine. Faltan 4 decisiones |
 
 Las fases van en orden: cada una parte de lo aprendido en la anterior. Las estimaciones son de trabajo de desarrollo; no incluyen el tiempo de prueba en sala.
 
