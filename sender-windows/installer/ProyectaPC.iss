@@ -1,5 +1,5 @@
 ; Inno Setup script for Proyecta PC. Built by CI:
-;   iscc /DAppVersion=0.7.0 /DSourceExe=..\..\publish\ProyectaPC.exe /DMotorDir=..\..\motor-dist /DVddDir=..\..\vdd ProyectaPC.iss
+;   iscc /DAppVersion=0.8.0 /DSourceExe=..\..\publish\ProyectaPC.exe /DMotorDir=..\..\motor-dist /DVddDir=..\..\vdd ProyectaPC.iss
 ; Installs for the whole PC (one administrator prompt) with Proyecta Motor (Sunshine trimmed for
 ; Proyecta, see motor/), set up silently, so people install one program and never see it.
 
