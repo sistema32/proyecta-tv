@@ -1,0 +1,2 @@
+# The motor is built in MSYS2 on Windows: its patches and script must keep LF line endings
+motor/** text eol=lf
