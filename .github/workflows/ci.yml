@@ -279,6 +279,7 @@ jobs:
 
   windows-sender:
     name: Windows sender (Proyecta PC)
+    needs: motor
     runs-on: windows-latest
 
     steps:
@@ -298,19 +299,11 @@ jobs:
       - name: Publish single-file exe
         run: dotnet publish sender-windows/ProyectaPC/ProyectaPC.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ env.PROYECTA_VERSION }} -o publish
 
-      - name: Download Sunshine for the installer
-        shell: pwsh
-        run: |
-          # The exact file pinned in sunshine.lock, by its direct link (no API rate limit) and SHA-256
-          $lock = @{}
-          Get-Content sender-windows/installer/sunshine.lock | Where-Object { $_ -match '^(\w+)=(.+)$' } | ForEach-Object { $lock[$Matches[1]] = $Matches[2].Trim() }
-          $tested = (Select-String -Path sender-windows/ProyectaPC/Services/SunshineManager.cs -Pattern 'TestedVersion = "(.+?)"').Matches[0].Groups[1].Value
-          if ($tested -ne $lock.tag) { throw "sunshine.lock has $($lock.tag) but TestedVersion is $tested" }
-          $url = "https://github.com/LizardByte/Sunshine/releases/download/$($lock.tag)/$($lock.file)"
-          Invoke-WebRequest $url -OutFile sunshine-installer.msi
-          $hash = (Get-FileHash sunshine-installer.msi -Algorithm SHA256).Hash.ToLower()
-          Write-Host "Sunshine $($lock.tag) $($lock.file) sha256:$hash"
-          if ($hash -ne $lock.sha256) { throw "Sunshine installer does not match sunshine.lock" }
+      - name: Download Proyecta Motor
+        uses: actions/download-artifact@v7
+        with:
+          name: proyecta-motor
+          path: motor-dist
 
       - name: Download the virtual monitor driver for the installer
         shell: pwsh
@@ -338,11 +331,11 @@ jobs:
             $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           } else { $iscc = $iscc.Source }
           Push-Location sender-windows/installer
-          & $iscc "/DAppVersion=$env:PROYECTA_VERSION" "/DSourceExe=..\..\publish\ProyectaPC.exe" "/DSunshineInstaller=..\..\sunshine-installer.msi" "/DVddDir=$env:VDD_DIR" ProyectaPC.iss
+          & $iscc "/DAppVersion=$env:PROYECTA_VERSION" "/DSourceExe=..\..\publish\ProyectaPC.exe" "/DMotorDir=..\..\motor-dist" "/DVddDir=$env:VDD_DIR" ProyectaPC.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
 
-      - name: Silent install, Sunshine ready, then uninstall
+      - name: Silent install, motor ready, then uninstall
         shell: pwsh
         run: |
           $setup = Get-ChildItem installer-out\*.exe | Select-Object -First 1
@@ -350,9 +343,10 @@ jobs:
           $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log' -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "Setup exit code $($p.ExitCode)" }
           $app = "C:\Program Files\Proyecta\ProyectaPC.exe"
-          $sun = "C:\Program Files\Sunshine\sunshine.exe"
+          $sun = "C:\Program Files\Proyecta\motor\sunshine.exe"
           if (-not (Test-Path $app)) { throw "Proyecta PC not installed" }
-          if (-not (Test-Path $sun)) { Get-ChildItem 'C:\Program Files*\Sunshine*' -ErrorAction SilentlyContinue; throw "Sunshine not installed" }
+          if (-not (Test-Path $sun)) { Get-ChildItem 'C:\Program Files\Proyecta' -Recurse -Depth 1; throw "Proyecta Motor not installed" }
+          if (Test-Path 'C:\Program Files\Sunshine') { throw "The official Sunshine was installed too" }
           if (-not (Test-Path C:\ProgramData\Proyecta\sunshine.json)) { throw "No PC-wide Sunshine account" }
           # Only SYSTEM, administrators and the user who installed may read the account: with it,
           # Sunshine's API can make Sunshine run commands as administrator
@@ -368,8 +362,9 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "--allow-user failed" }
           $who = (Get-Acl C:\ProgramData\Proyecta\sunshine.json).Access | ForEach-Object { $_.IdentityReference.Value }
           if (-not ($who -contains "$env:COMPUTERNAME\proyecta-ci")) { throw "--allow-user did not allow the account: $who" }
-          sc.exe query SunshineService
-          Select-String -Path "C:\Program Files\Sunshine\config\sunshine.conf" -Pattern 'system_tray|origin_web_ui_allowed|keyboard|mouse'
+          sc.exe query ProyectaMotor
+          if ($LASTEXITCODE -ne 0) { throw "No Proyecta Motor service" }
+          Get-Content "C:\Program Files\Proyecta\motor\config\sunshine.conf" | Write-Host
           $ready = $false
           for ($i = 0; $i -lt 24 -and -not $ready; $i++) {
             $s = Start-Process $app -ArgumentList '--sunshine-status' -Wait -PassThru
@@ -377,7 +372,22 @@ jobs:
             if (-not $ready) { Start-Sleep 5 }
           }
           if (-not $ready) { Get-Content install.log -Tail 40; throw "Proyecta cannot use Sunshine after a silent install" }
-          Write-Host "Sunshine ready for Proyecta"
+          Write-Host "Proyecta Motor ready for Proyecta"
+          # The trimmed API: what Proyecta uses answers (401 without the account), the rest is gone
+          # (404), and nothing answers on the official Sunshine's ports
+          function Code($url) {
+            try { (Invoke-WebRequest $url -SkipCertificateCheck -TimeoutSec 5).StatusCode }
+            catch { if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 } }
+          }
+          $pin = Code 'https://localhost:47790/api/pin'
+          $config = Code 'https://localhost:47790/api/config'
+          $apps = Code 'https://localhost:47790/api/apps'
+          $page = Code 'https://localhost:47790/'
+          $official = Code 'https://localhost:47990/api/pin'
+          Write-Host "api/pin=$pin api/config=$config api/apps=$apps /=$page official=$official"
+          if ($pin -ne 401) { throw "The motor's /api/pin answered $pin, expected 401 without the account" }
+          if ($config -ne 404 -or $apps -ne 404 -or $page -ne 404) { throw "The motor still has the web UI or the configuration API" }
+          if ($official -ne 0) { throw "Something answers on the official Sunshine's port 47990" }
 
           # The TV as a second screen. A person accepts Windows' question about trusting SignPath
           # Foundation once; here that answer is given ahead (its certificate as a trusted publisher)
@@ -420,12 +430,49 @@ jobs:
           # The uninstaller copies itself to a temporary folder; wait until the files are gone
           for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep 1 }
           if (Test-Path $app) { throw "Proyecta PC still installed" }
-          if (Test-Path $sun) { throw "Sunshine still installed" }
+          if (Test-Path $sun) { throw "Proyecta Motor still installed" }
           if (Get-PnpDevice | Where-Object { $_.HardwareID -contains 'Root\MttVDD' }) { throw "The virtual monitor was left behind" }
           if (Test-Path C:\ProgramData\Proyecta\sunshine.json) { throw "PC-wide account left behind" }
-          sc.exe query SunshineService
-          if ($LASTEXITCODE -eq 0) { throw "Sunshine service left behind" }
+          sc.exe query ProyectaMotor
+          if ($LASTEXITCODE -eq 0) { throw "Proyecta Motor service left behind" }
           Write-Host "Uninstalled cleanly"
+          exit 0
+
+      - name: Update from 0.7.0 (official Sunshine) keeps the paired TVs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 0.7.0 installed the official Sunshine; the update moves its identity and paired TVs to
+          # the motor (so no TV asks for a PIN again) and removes it
+          gh release download v0.7.0 --repo $env:GITHUB_REPOSITORY --pattern 'ProyectaPC-Setup-*.exe' --dir old
+          $old = Get-ChildItem old\*.exe | Select-Object -First 1
+          $p = Start-Process $old.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "0.7.0 setup exit code $($p.ExitCode)" }
+          $cert = 'C:\Program Files\Sunshine\config\credentials\cacert.pem'
+          for ($i = 0; $i -lt 30 -and -not (Test-Path $cert); $i++) { Start-Sleep 2 }
+          if (-not (Test-Path $cert)) { throw "0.7.0 did not set up Sunshine" }
+          $identity = (Get-FileHash $cert).Hash
+          Write-Host "0.7.0 Sunshine identity $identity"
+
+          $setup = Get-ChildItem installer-out\*.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=update.log' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content update.log -Tail 40; throw "Update exit code $($p.ExitCode)" }
+          $motorCert = 'C:\Program Files\Proyecta\motor\config\credentials\cacert.pem'
+          if (-not (Test-Path $motorCert) -or (Get-FileHash $motorCert).Hash -ne $identity) { throw "The motor did not keep Sunshine's identity: TVs would ask for a PIN again" }
+          if (Test-Path 'C:\Program Files\Sunshine\sunshine.exe') { throw "The official Sunshine Proyecta had installed is still there" }
+          sc.exe query SunshineService
+          if ($LASTEXITCODE -eq 0) { throw "The official Sunshine's service is still there" }
+          $app = "C:\Program Files\Proyecta\ProyectaPC.exe"
+          $ready = $false
+          for ($i = 0; $i -lt 24 -and -not $ready; $i++) {
+            $s = Start-Process $app -ArgumentList '--sunshine-status' -Wait -PassThru
+            $ready = $s.ExitCode -eq 0
+            if (-not $ready) { Start-Sleep 5 }
+          }
+          if (-not $ready) { throw "Proyecta cannot use the motor after updating from 0.7.0" }
+          Write-Host "Updated from 0.7.0: same identity, motor ready, official Sunshine removed"
+          Start-Process "C:\Program Files\Proyecta\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
           exit 0
 
       - name: Upload exe

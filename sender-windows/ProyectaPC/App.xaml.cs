@@ -20,6 +20,11 @@ public partial class App : Application
             return;
         }
         // Run by Proyecta's installer and uninstaller, which are already elevated
+        if (args.Length is 1 or 2 && args[0] == "--installer-motor")
+        {
+            Shutdown(SunshineManager.InstallMotor(args.Length == 2 ? args[1] : null));
+            return;
+        }
         // The installer passes the SID of the Windows user who ran it, who may use Proyecta's
         // Sunshine account afterwards
         if (args.Length is 1 or 2 && args[0] == "--installer-setup")

@@ -1,13 +1,15 @@
 Proyecta PC incluye software de terceros
 ========================================
 
-Sunshine (LizardByte)
-  Motor de transmisión que Proyecta instala y configura en este computador.
-  Licencia: GNU General Public License v3.0 (ver GPL-3.0.txt en esta carpeta).
-  Código fuente: https://github.com/LizardByte/Sunshine
-  La versión incluida es la que indica Proyecta en Menú > Diagnóstico.
-  Si Sunshine ya estaba instalado antes que Proyecta, se usa ese y no se reemplaza
-  ni se desinstala.
+Proyecta Motor (Sunshine de LizardByte, recortado)
+  Motor de transmisión que Proyecta instala en la carpeta "motor" como servicio
+  "Proyecta Motor". Es Sunshine sin interfaz web y con una API local mínima.
+  Licencia: GNU General Public License v3.0 (ver GPL-3.0.txt en esta carpeta y
+  motor\LICENSE.txt).
+  Código fuente: https://github.com/LizardByte/Sunshine (versión y cambios de Proyecta en
+  motor\MOTOR.txt y en la carpeta motor/ del código de Proyecta).
+  Si en el computador ya hay un Sunshine instalado por otra persona, no se toca: el motor
+  usa otros puertos (47789 en vez de 47989).
 
 Virtual Display Driver (VirtualDrivers / MikeTheTech)
   Pantalla virtual para usar la TV como segunda pantalla. Se instala solo si alguien lo pide

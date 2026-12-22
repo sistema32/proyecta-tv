@@ -143,9 +143,9 @@ public sealed class ReceiverClient
 
     /// <summary>Asks the TV to connect to this PC's Sunshine on that port (the second one shows other content).</summary>
     public async Task<(HttpStatusCode Status, ReceiverResponse Body)> CastAsync(string senderName, CancellationToken ct = default,
-        int port = SunshineManager.DefaultPort)
+        int? port = null)
     {
-        using var content = JsonBody(new { sender = senderName, port, app = "Desktop" });
+        using var content = JsonBody(new { sender = senderName, port = port ?? SunshineManager.DefaultPort, app = "Desktop" });
         var resp = await Http.PostAsync(_baseUrl + "/api/v1/cast", content, ct);
         return (resp.StatusCode, await ReadBody(resp, ct));
     }

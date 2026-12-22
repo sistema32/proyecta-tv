@@ -43,7 +43,13 @@ public enum SunshineStatus
 /// </summary>
 public sealed class SunshineManager
 {
-    public const string ServiceName = "SunshineService";
+    /// <summary>
+    /// The Windows service that runs it: Proyecta Motor's when the installer put the motor in
+    /// place, otherwise an official Sunshine's.
+    /// </summary>
+    public static string ServiceName => MotorExecutable() != null ? MotorService : OfficialService;
+    public const string MotorService = "ProyectaMotor";
+    public const string OfficialService = "SunshineService";
     public const string ReleasesUrl = "https://github.com/LizardByte/Sunshine/releases/latest";
 
     /// <summary>
@@ -54,9 +60,15 @@ public sealed class SunshineManager
     /// Windows installer build downloads this exact one.
     /// </summary>
     public const string TestedVersion = "v2026.914.233613";
-    /// <summary>Sunshine's base port: the TV connects here; the API is on the next one.</summary>
-    public const int DefaultPort = 47989;
-    private const int StreamHttpPort = DefaultPort;
+    /// <summary>
+    /// Base port: the TV connects here; the API is on the next one. Proyecta Motor uses its own,
+    /// so it can live next to an official Sunshine someone installed (for games, say), which
+    /// keeps 47989. A second motor (two TVs, different content) uses 47889.
+    /// </summary>
+    public const int MotorPort = 47789;
+    public const int OfficialPort = 47989;
+    public static int DefaultPort => MotorExecutable() != null ? MotorPort : OfficialPort;
+    private static int StreamHttpPort => DefaultPort;
 
     private readonly AppSettings _settings;
     private readonly int _port;
@@ -80,7 +92,18 @@ public sealed class SunshineManager
 
     // ---- Locating the installation ----
 
-    public static string? FindExecutable()
+    /// <summary>Proyecta Motor (the trimmed Sunshine the installer puts in Proyecta's folder), or null.</summary>
+    public static string? MotorExecutable()
+    {
+        var exe = Path.Combine(AppContext.BaseDirectory, "motor", "sunshine.exe");
+        return File.Exists(exe) ? exe : null;
+    }
+
+    /// <summary>The Sunshine to use: Proyecta Motor, or else an official Sunshine (Proyecta PC without its installer).</summary>
+    public static string? FindExecutable() => MotorExecutable() ?? OfficialExecutable();
+
+    /// <summary>An official Sunshine installation, or null.</summary>
+    public static string? OfficialExecutable()
     {
         var candidates = new[]
         {
@@ -411,12 +434,25 @@ public sealed class SunshineManager
         {
             // Not worth failing the uninstall over
         }
+        // Proyecta Motor: its service goes before the uninstaller removes its files
+        if (MotorExecutable() != null)
+        {
+            RunHidden("sc.exe", $"stop {MotorService}", wait: true);
+            WaitForServiceState("STOPPED", TimeSpan.FromSeconds(15));
+            RunHidden("sc.exe", $"delete {MotorService}", wait: true);
+        }
         if (!removeSunshine)
         {
             return 0;
         }
+        RemoveOfficialSunshine();
+        return 0;
+    }
 
-        var exe = FindExecutable();
+    /// <summary>Uninstalls the official Sunshine (one Proyecta installed) and deletes its folder.</summary>
+    private static void RemoveOfficialSunshine()
+    {
+        var exe = OfficialExecutable();
         var product = SunshineProductCode();
         if (product != null)
         {
@@ -435,7 +471,144 @@ public sealed class SunshineManager
                 // A log still open: harmless
             }
         }
+    }
+
+    private const string OwnKey = @"Software\Proyecta";
+
+    /// <summary>
+    /// Runs inside Proyecta's installer (elevated), on every install and update: puts Proyecta
+    /// Motor to work. Settings and firewall; then, coming from 0.6 or 0.7, the identity and the
+    /// paired TVs of the official Sunshine Proyecta had installed (so no TV asks for a PIN again),
+    /// and that Sunshine goes; then its own service, which starts with Windows. An official
+    /// Sunshine that was already there before Proyecta is left alone: the motor uses other ports.
+    /// Returns a process exit code.
+    /// </summary>
+    public static int InstallMotor(string? allow)
+    {
+        var exe = MotorExecutable();
+        if (exe == null)
+        {
+            return 2;
+        }
+        var dir = Path.GetDirectoryName(exe)!;
+        var configDir = Path.Combine(dir, "config");
+        var config = Path.Combine(configDir, "sunshine.conf");
+        Directory.CreateDirectory(Path.Combine(configDir, "credentials"));
+        RunHidden("sc.exe", $"stop {MotorService}", wait: true);
+        WaitForServiceState("STOPPED", TimeSpan.FromSeconds(15));
+
+        bool ours;
+        using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(OwnKey))
+        {
+            ours = key?.GetValue("OwnsSunshine") is int owns && owns == 1;
+        }
+        var official = OfficialExecutable();
+        var migrated = false;
+        if (ours && official != null && !File.Exists(Path.Combine(configDir, "sunshine_state.json")))
+        {
+            RunHidden("sc.exe", $"stop {OfficialService}", wait: true);
+            Thread.Sleep(3000);
+            migrated = CopyIdentity(Path.Combine(Path.GetDirectoryName(official)!, "config"), configDir);
+        }
+
+        // Only the keys Proyecta sets; anything already chosen (screen, input) stays
+        var defaults = new Dictionary<string, string>
+        {
+            ["port"] = MotorPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["sunshine_name"] = Environment.MachineName,
+            ["origin_web_ui_allowed"] = "pc",
+            ["keyboard"] = "disabled",
+            ["mouse"] = "disabled",
+            ["controller"] = "disabled",
+            ["upnp"] = "disabled",
+        };
+        UpdateConfig(config, MotorSettings(File.Exists(config) ? File.ReadAllText(config) : "", defaults));
+        AddFirewallRules(exe);
+
+        var service = Path.Combine(dir, "tools", "sunshinesvc.exe");
+        var (exists, _) = RunCapture("sc.exe", "query", MotorService);
+        RunHidden("sc.exe", null, wait: true, args: new[]
+        {
+            exists == 0 ? "config" : "create", MotorService, "binPath=", $"\"{service}\"", "start=", "auto",
+            "DisplayName=", "Proyecta Motor",
+        });
+        RunHidden("sc.exe", null, wait: true, args: new[]
+            { "description", MotorService, "Transmite la pantalla a Proyecta TV (Sunshine recortado para Proyecta)." });
+        RunHidden("sc.exe", null, wait: true, args: new[]
+            { "failure", MotorService, "reset=", "86400", "actions=", "restart/5000/restart/5000/restart/30000" });
+
+        if (ours && official != null)
+        {
+            RemoveOfficialSunshine();
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(OwnKey, writable: true);
+            key?.DeleteValue("OwnsSunshine", throwOnMissingValue: false);
+        }
+
+        // A new account the first time (the migrated state keeps the old one, which Proyecta knows)
+        if (!migrated && MachineCredentials.Load() == null)
+        {
+            var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+            return ApplySetup("proyecta", password, allowInput: false, allow);
+        }
+        MachineCredentials.Allow(allow);
+        RunHidden("sc.exe", $"start {MotorService}", wait: true);
         return 0;
+    }
+
+    /// <summary>The settings to write: Proyecta's defaults for the keys the file does not set yet.</summary>
+    internal static Dictionary<string, string> MotorSettings(string existing, IReadOnlyDictionary<string, string> defaults)
+    {
+        var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in existing.Split('\n'))
+        {
+            var eq = line.IndexOf('=');
+            if (eq > 0 && !line.TrimStart().StartsWith('#'))
+            {
+                present.Add(line[..eq].Trim());
+            }
+        }
+        var result = defaults.Where(kv => !present.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        // The motor's port is not a choice: always its own
+        result["port"] = defaults["port"];
+        return result;
+    }
+
+    /// <summary>
+    /// Copies the official Sunshine's identity (key and certificate), paired TVs and account, and
+    /// the screen it was set to show. True if the paired state was there to copy.
+    /// </summary>
+    private static bool CopyIdentity(string fromConfig, string toConfig)
+    {
+        var state = Path.Combine(fromConfig, "sunshine_state.json");
+        if (!File.Exists(state))
+        {
+            return false;
+        }
+        File.Copy(state, Path.Combine(toConfig, "sunshine_state.json"), overwrite: true);
+        var credentials = Path.Combine(fromConfig, "credentials");
+        if (Directory.Exists(credentials))
+        {
+            foreach (var file in Directory.GetFiles(credentials))
+            {
+                File.Copy(file, Path.Combine(toConfig, "credentials", Path.GetFileName(file)), overwrite: true);
+            }
+        }
+        var oldConf = Path.Combine(fromConfig, "sunshine.conf");
+        if (File.Exists(oldConf))
+        {
+            var keep = new[] { "output_name", "dd_configuration_option", "dd_resolution_option", "keyboard", "mouse", "controller" };
+            var values = new Dictionary<string, string>();
+            foreach (var line in File.ReadAllLines(oldConf))
+            {
+                var eq = line.IndexOf('=');
+                if (eq > 0 && keep.Contains(line[..eq].Trim(), StringComparer.OrdinalIgnoreCase))
+                {
+                    values[line[..eq].Trim()] = line[(eq + 1)..].Trim();
+                }
+            }
+            UpdateConfig(Path.Combine(toConfig, "sunshine.conf"), values);
+        }
+        return true;
     }
 
     /// <summary>The Windows Installer product code of the installed Sunshine, if it came from its MSI.</summary>

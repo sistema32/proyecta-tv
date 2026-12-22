@@ -247,3 +247,18 @@ public class SecondScreenTests
         Assert.True(47889 + 21 < 47984);
     }
 }
+
+public class MotorTests
+{
+    [Fact]
+    public void KeepsChoicesAndAlwaysUsesItsPort()
+    {
+        var defaults = new Dictionary<string, string> { ["port"] = "47789", ["keyboard"] = "disabled", ["sunshine_name"] = "PC" };
+        // A screen and remote input someone chose stay; the port is always the motor's
+        var settings = ProyectaPC.Services.SunshineManager.MotorSettings("keyboard = enabled\nport = 47989\n# mouse = x\n", defaults);
+        Assert.Equal("47789", settings["port"]);
+        Assert.False(settings.ContainsKey("keyboard"));
+        Assert.Equal("PC", settings["sunshine_name"]);
+        Assert.Equal(3, ProyectaPC.Services.SunshineManager.MotorSettings("", defaults).Count);
+    }
+}

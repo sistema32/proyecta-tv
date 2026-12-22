@@ -1,7 +1,7 @@
 ; Inno Setup script for Proyecta PC. Built by CI:
-;   iscc /DAppVersion=0.7.0 /DSourceExe=..\..\publish\ProyectaPC.exe /DSunshineInstaller=..\..\sunshine-installer.msi ProyectaPC.iss
-; Installs for the whole PC (one administrator prompt) and, when CI passes SunshineInstaller,
-; also installs and configures Sunshine silently, so people install one program and never see it.
+;   iscc /DAppVersion=0.7.0 /DSourceExe=..\..\publish\ProyectaPC.exe /DMotorDir=..\..\motor-dist /DVddDir=..\..\vdd ProyectaPC.iss
+; Installs for the whole PC (one administrator prompt) with Proyecta Motor (Sunshine trimmed for
+; Proyecta, see motor/), set up silently, so people install one program and never see it.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -47,8 +47,8 @@ Source: "TERCEROS.txt"; DestDir: "{app}\licencias"; Flags: ignoreversion
 ; The TV as a second screen: installed only when someone asks for it in Proyecta PC
 Source: "{#VddDir}\*"; DestDir: "{app}\vdd"; Flags: ignoreversion
 #endif
-#ifdef SunshineInstaller
-Source: "{#SunshineInstaller}"; DestDir: "{tmp}"; DestName: "sunshine-installer.msi"; Flags: deleteafterinstall; Check: WillInstallSunshine
+#ifdef MotorDir
+Source: "{#MotorDir}\*"; DestDir: "{app}\motor"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
 
 [Icons]
@@ -60,11 +60,11 @@ Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: s
     ValueData: """{app}\ProyectaPC.exe"""; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-#ifdef SunshineInstaller
-Filename: "msiexec.exe"; Parameters: "/i ""{tmp}\sunshine-installer.msi"" /qn /norestart"; StatusMsg: "Instalando el motor de transmisión…"; \
-    Flags: waituntilterminated runhidden; Check: WillInstallSunshine; AfterInstall: RememberSunshineIsOurs
-Filename: "{app}\ProyectaPC.exe"; Parameters: "--installer-setup {code:OriginalUserSid}"; StatusMsg: "Preparando la transmisión…"; \
-    Flags: waituntilterminated runhidden; Check: WillInstallSunshine
+#ifdef MotorDir
+; Settings, firewall, its service; from 0.6/0.7 it takes over the paired TVs of the Sunshine
+; Proyecta had installed, and removes that Sunshine
+Filename: "{app}\ProyectaPC.exe"; Parameters: "--installer-motor {code:OriginalUserSid}"; StatusMsg: "Preparando la transmisión…"; \
+    Flags: waituntilterminated runhidden
 #endif
 ; Only administrators and the user who installed may read Proyecta's Sunshine account (0.6 and
 ; 0.7 let every user of the PC read it); runs on updates too
@@ -72,31 +72,23 @@ Filename: "{app}\ProyectaPC.exe"; Parameters: "--installer-secure {code:Original
     Flags: waituntilterminated runhidden
 Filename: "{app}\ProyectaPC.exe"; Description: "{cm:LaunchProgram,Proyecta}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
+[UninstallDelete]
+; The motor's settings, keys and paired TVs, written while it ran
+Type: filesandordirs; Name: "{app}\motor\config"
+
 [Code]
 const
   OwnKey = 'Software\Proyecta';
   OldUninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F5B1E2A-9C1D-4D7E-9B53-2C7A0E5F4A11}_is1';
 
 var
-  SunshineWasThere: Boolean;
   OriginalSid: String;
-
-function SunshineExe(): String;
-begin
-  // The same places Proyecta PC looks in (SunshineManager.FindExecutable)
-  Result := ExpandConstant('{commonpf64}\Sunshine\sunshine.exe');
-  if not FileExists(Result) and FileExists(ExpandConstant('{commonpf32}\Sunshine\sunshine.exe')) then
-    Result := ExpandConstant('{commonpf32}\Sunshine\sunshine.exe');
-end;
 
 function InitializeSetup(): Boolean;
 var
   Uninstaller: String;
   Code: Integer;
 begin
-  // A Sunshine installed before Proyecta belongs to someone: use it, never replace or remove it
-  SunshineWasThere := FileExists(SunshineExe());
-
   // Remove a per-user install of Proyecta 0.5 or older, so there are not two copies
   if RegQueryStringValue(HKCU, OldUninstallKey, 'UninstallString', Uninstaller) then
   begin
@@ -139,17 +131,14 @@ begin
     Result := OriginalSid;
 end;
 
-function WillInstallSunshine(): Boolean;
+// An update replaces the motor's files: its service must not be running them
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
 begin
-  // The bundled Sunshine is the x64 one; an ARM PC gets the ARM one from the app's
-  // "Instalar Sunshine" button instead
-  Result := (not SunshineWasThere) and not IsArm64();
-end;
-
-procedure RememberSunshineIsOurs();
-begin
-  if FileExists(SunshineExe()) then
-    RegWriteDWordValue(HKLM64, OwnKey, 'OwnsSunshine', 1);
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop ProyectaMotor', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(3000);
+  Result := '';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

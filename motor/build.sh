@@ -34,6 +34,8 @@ rm -rf "$dist"
 mkdir -p "$dist/tools" "$dist/assets" "$dist/config"
 cp build/sunshine.exe "$dist/"
 cp build/tools/sunshinesvc.exe "$dist/tools/"
+# Debug symbols are not shipped
+strip --strip-unneeded "$dist/sunshine.exe" "$dist/tools/sunshinesvc.exe"
 cp "$MINGW_PREFIX/bin/zlib1.dll" "$dist/"
 cp -r src_assets/windows/assets/. "$dist/assets/"
 cp src_assets/common/assets/desktop.png "$dist/assets/"
