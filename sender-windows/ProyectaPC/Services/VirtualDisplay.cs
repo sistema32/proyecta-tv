@@ -249,6 +249,53 @@ public static class VirtualDisplay
         return result == 0;
     }
 
+    /// <summary>
+    /// Switches the virtual monitor on, extending the desktop (two TVs with different content: the
+    /// second Sunshine shows it). Windows picks its resolution and puts it next to the others.
+    /// True if it is on.
+    /// </summary>
+    public static bool SwitchOn()
+    {
+        if (ActiveMonitors().VirtualActive)
+        {
+            return true;
+        }
+        if (GetDisplayConfigBufferSizes(QdcAllPaths, out var pathCount, out var modeCount) != 0)
+        {
+            return false;
+        }
+        var paths = new DisplayconfigPathInfo[pathCount];
+        var modes = new DisplayconfigModeInfo[modeCount];
+        if (QueryDisplayConfig(QdcAllPaths, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero) != 0)
+        {
+            return false;
+        }
+        var active = paths.Take((int)pathCount).Where(p => (p.flags & PathActive) != 0).ToList();
+        for (var i = 0; i < pathCount; i++)
+        {
+            var p = paths[i];
+            if ((p.flags & PathActive) != 0 || p.targetInfo.targetAvailable == 0
+                || !IsVirtualMonitor(p.targetInfo.adapterId, p.targetInfo.id)
+                // A source already showing another monitor cannot be used
+                || active.Any(a => SameAdapter(a.sourceInfo.adapterId, p.sourceInfo.adapterId) && a.sourceInfo.id == p.sourceInfo.id))
+            {
+                continue;
+            }
+            p.flags |= PathActive;
+            p.sourceInfo.modeInfoIdx = ModeIdxInvalid;
+            p.targetInfo.modeInfoIdx = ModeIdxInvalid;
+            var wanted = active.Append(p).ToArray();
+            if (SetDisplayConfig((uint)wanted.Length, wanted, modeCount, modes,
+                    SdcApply | SdcUseSuppliedDisplayConfig | SdcAllowChanges | SdcSaveToDatabase) == 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool SameAdapter(Luid a, Luid b) => a.LowPart == b.LowPart && a.HighPart == b.HighPart;
+
     /// <summary>How many monitors are part of the desktop now, and whether the virtual one is.</summary>
     public static (int Active, bool VirtualActive) ActiveMonitors()
     {
@@ -332,6 +379,9 @@ public static class VirtualDisplay
     private const int KeyRead = 0x20019;
     private const uint SuoiForceDelete = 0x1;
     private const uint QdcOnlyActivePaths = 0x2;
+    private const uint QdcAllPaths = 0x1;
+    private const uint PathActive = 0x1;
+    private const uint ModeIdxInvalid = 0xffffffff;
     private const uint SdcApply = 0x80;
     private const uint SdcUseSuppliedDisplayConfig = 0x20;
     private const uint SdcSaveToDatabase = 0x200;

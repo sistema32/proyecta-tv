@@ -15,6 +15,8 @@ public sealed class AppSettings
 {
     public string? SunshineUser { get; set; }
     public string? SunshinePasswordProtected { get; set; }
+    /// <summary>The account of this user's second Sunshine (another TV with other content), DPAPI.</summary>
+    public string? SecondPasswordProtected { get; set; }
     public bool AllowRemoteInput { get; set; }
     /// <summary>Old list of TVs added by IP; moved into KnownTvs on load.</summary>
     public List<string> ManualTvs { get; set; } = new();
@@ -64,6 +66,29 @@ public sealed class AppSettings
             return Encoding.UTF8.GetString(bytes);
         }
         catch (CryptographicException)
+        {
+            return null;
+        }
+    }
+
+    public string? GetSecondPassword() => Unprotect(SecondPasswordProtected);
+
+    public void SetSecondPassword(string password) =>
+        SecondPasswordProtected = Convert.ToBase64String(
+            ProtectedData.Protect(Encoding.UTF8.GetBytes(password), null, DataProtectionScope.CurrentUser));
+
+    private static string? Unprotect(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return null;
+        }
+        try
+        {
+            return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(value), null,
+                DataProtectionScope.CurrentUser));
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException)
         {
             return null;
         }

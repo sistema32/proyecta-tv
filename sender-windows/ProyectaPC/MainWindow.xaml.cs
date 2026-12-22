@@ -73,6 +73,8 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            // The second Sunshine only lives while this window does
+            _second?.Stop();
             var handle = new WindowInteropHelper(this).Handle;
             UnregisterHotKey(handle, HotkeyBlack);
             UnregisterHotKey(handle, HotkeyFreeze);
@@ -86,6 +88,12 @@ public partial class MainWindow : Window
         _castTimer.Start();
         Loaded += async (_, _) =>
         {
+            // A virtual monitor left on (Proyecta closed while showing it on a second TV) goes off,
+            // unless Sunshine itself manages it (the TV as a second screen)
+            if (VirtualDisplay.IsInstalled() && !SunshineManager.ConfiguredToExtend())
+            {
+                VirtualDisplay.SwitchOff();
+            }
             UpdateFooter();
             RenderTvs();
             await RefreshSunshineAsync();
@@ -1045,6 +1053,14 @@ public partial class MainWindow : Window
             // Another TV chosen in the list: offer to show this computer there too
             var other = _selected != null && !IsCasting(_selected) ? _selected : null;
             BtnCast.Visibility = other != null ? Visibility.Visible : Visibility.Collapsed;
+            // Or the extended desktop there (the virtual monitor, through a second Sunshine)
+            BtnCastOther.Visibility = other != null && VirtualDisplay.IsInstalled() && !SunshineManager.ConfiguredToExtend()
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (other != null)
+            {
+                TxtCastOther.Text = "Mostrar la otra pantalla en " + other.Name;
+                BtnCastOther.IsEnabled = !_busy && other.Online;
+            }
             if (other != null)
             {
                 TxtCastButton.Text = "Mostrar también en " + other.Name;
@@ -1053,8 +1069,12 @@ public partial class MainWindow : Window
             return;
         }
         _screenMode = "live";
-        // Not casting any more: the window shown alone goes back to its place
+        // Not casting any more: the window shown alone goes back to its place, the second
+        // Sunshine ends
         EndSoloWindow();
+        _otherTvs.Clear();
+        _second?.Stop();
+        BtnCastOther.Visibility = Visibility.Collapsed;
         ScreenButtons.Visibility = Visibility.Collapsed;
         BtnStop.Visibility = Visibility.Collapsed;
         BtnCast.Visibility = Visibility.Visible;
@@ -1155,13 +1175,46 @@ public partial class MainWindow : Window
         TxtCastDetail.Text = detail;
     }
 
-    private async void Cast_Click(object sender, RoutedEventArgs e)
+    private async void Cast_Click(object sender, RoutedEventArgs e) => await CastToAsync(other: false);
+
+    /// <summary>The other screen on the chosen TV, through the second Sunshine.</summary>
+    private async void CastOther_Click(object sender, RoutedEventArgs e) => await CastToAsync(other: true);
+
+    private SecondScreen? _second;
+    /// <summary>The TVs showing the other screen (through the second Sunshine).</summary>
+    private readonly HashSet<string> _otherTvs = new(StringComparer.OrdinalIgnoreCase);
+
+    private async Task CastToAsync(bool other)
     {
         if (_selected == null || _busy)
         {
             return;
         }
         var tv = _selected;
+        var sunshine = _sunshine;
+        var port = SunshineManager.DefaultPort;
+        if (other)
+        {
+            _second ??= new SecondScreen(_settings);
+            string? virtualId = null;
+            try
+            {
+                virtualId = VirtualDisplay.IsInstalled() ? await _sunshine.GetVirtualDisplayIdAsync() : null;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+            }
+            SetProgress("Preparando la otra pantalla", "Abriendo una segunda transmisión en este computador…");
+            var problem = await _second.StartAsync(SunshineManager.ConfiguredToExtend(), virtualId);
+            if (problem != null)
+            {
+                MessageBox.Show(this, problem, "Mostrar la otra pantalla", MessageBoxButton.OK, MessageBoxImage.Information);
+                UpdateCastButton();
+                return;
+            }
+            sunshine = _second.Manager;
+            port = SecondScreen.Port;
+        }
         _busy = true;
         UpdateCastButton();
         _castCts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
@@ -1171,7 +1224,7 @@ public partial class MainWindow : Window
         try
         {
             SetProgress("Conectando con " + tv.Name, "Pidiéndole a la TV que se conecte…");
-            var (status, body) = await client.CastAsync(Environment.MachineName, ct);
+            var (status, body) = await client.CastAsync(Environment.MachineName, ct, port);
             if (status != HttpStatusCode.Accepted && status != HttpStatusCode.OK)
             {
                 throw new InvalidOperationException(body.Message ?? $"La TV respondió con error {(int)status}.");
@@ -1198,6 +1251,10 @@ public partial class MainWindow : Window
                 switch (info?.State)
                 {
                     case "streaming":
+                        if (other)
+                        {
+                            _otherTvs.Add(tv.Address);
+                        }
                         RememberCast(tv, info);
                         await OfferAppsAsync(tv, 0);
                         // The other TVs are in black or frozen: the new one joins in the same mode
@@ -1210,7 +1267,7 @@ public partial class MainWindow : Window
                         throw new InvalidOperationException(info.LastError ?? "La TV no pudo conectarse.");
                     case "pairing" when !pinDone:
                         pinDone = true;
-                        await PairAsync(tv, info, ct);
+                        await PairAsync(tv, info, ct, sunshine);
                         break;
                     case "waiting_approval":
                         SetProgress("Esperando aprobación", $"Otro computador se está mostrando en {tv.Name}. " +
@@ -1248,8 +1305,9 @@ public partial class MainWindow : Window
     }
 
     /// <summary>First connection: the TV shows a PIN, the user types it here, and we hand it to Sunshine.</summary>
-    private async Task PairAsync(TvEntry tv, ReceiverInfo info, CancellationToken ct)
+    private async Task PairAsync(TvEntry tv, ReceiverInfo info, CancellationToken ct, SunshineManager? sunshine = null)
     {
+        var _sunshine = sunshine ?? this._sunshine;
         SetProgress("Emparejando con " + tv.Name, "Mira el PIN que aparece en la TV");
         var pairing = await _sunshine.WaitForPairingRequestAsync(tv.Address, TimeSpan.FromSeconds(20), ct)
                       ?? throw new InvalidOperationException(

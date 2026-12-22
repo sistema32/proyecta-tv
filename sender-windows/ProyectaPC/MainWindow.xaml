@@ -109,6 +109,11 @@
                                 <TextBlock x:Name="TxtCastButton" Text="Transmitir" Margin="10,0,0,0" />
                             </StackPanel>
                         </Button>
+                        <!-- Two TVs with different content: the other screen (virtual or real) on another TV -->
+                        <Button x:Name="BtnCastOther" Style="{StaticResource PillButton}" Click="CastOther_Click"
+                                Visibility="Collapsed" Margin="0,8,0,0">
+                            <TextBlock x:Name="TxtCastOther" Text="Mostrar la otra pantalla" />
+                        </Button>
                         <!-- Pictures, PDF and videos shown on the TV as a slideshow (files can also be dropped on the window) -->
                         <Button x:Name="BtnFiles" Style="{StaticResource PillButton}" Click="Files_Click" Margin="0,10,0,0"
                                 Padding="8,7" FontSize="13" Background="#2A3440" Content="Mostrar fotos, PDF o videos"

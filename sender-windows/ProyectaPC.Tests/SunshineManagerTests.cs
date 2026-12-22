@@ -219,3 +219,31 @@ public class SoloWindowTests
         Assert.False(ProyectaPC.Services.WindowMover.Contains(tv, 1200, 500));
     }
 }
+
+public class SecondScreenTests
+{
+    [Fact]
+    public void ShowsTheOtherScreen()
+    {
+        // Main shows the real screen: the second shows the virtual one (Proyecta switches it on)
+        Assert.Equal(("{VVV}", false, (string?)null), ProyectaPC.Services.SecondScreen.ChooseContent(false, "{VVV}"));
+        // Main extends: not offered (both would switch the virtual monitor)
+        Assert.NotNull(ProyectaPC.Services.SecondScreen.ChooseContent(true, "{VVV}").Problem);
+        // No virtual monitor: say what to install
+        Assert.NotNull(ProyectaPC.Services.SecondScreen.ChooseContent(false, null).Problem);
+    }
+
+    [Fact]
+    public void UsesItsOwnPortAndFiles()
+    {
+        var conf = ProyectaPC.Services.SecondScreen.Config(@"C:\Users\p\AppData\Local\Proyecta\tv2", "{VVV}", false, "SALA3");
+        Assert.Contains("port = 47889", conf);
+        Assert.Contains("sunshine_name = SALA3 (2)", conf);
+        Assert.Contains("output_name = {VVV}", conf);
+        Assert.Contains("dd_configuration_option = disabled", conf);
+        Assert.Contains("keyboard = disabled", conf);
+        Assert.Contains(@"tv2", conf.Split('\n').Single(l => l.StartsWith("file_state")));
+        // None of the second one's ports (base −5 … base +21) touches the main one's (47984 … 48010)
+        Assert.True(47889 + 21 < 47984);
+    }
+}

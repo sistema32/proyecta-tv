@@ -95,6 +95,30 @@ public partial class App : Application
             Shutdown(VirtualDisplay.Uninstall(evenIfNotOurs: true));
             return;
         }
+        // For CI: two TVs with different content. Starts the second Sunshine on the virtual
+        // monitor, checks its port, then stops it. Exit 0 when all of that worked.
+        if (args.Length == 1 && args[0] == "--second-screen-check")
+        {
+            AttachConsole(-1);
+            var settings = AppSettings.Load();
+            var second = new SecondScreen(settings);
+            string? id = null;
+            try
+            {
+                id = await new SunshineManager(settings).GetVirtualDisplayIdAsync();
+            }
+            catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException)
+            {
+            }
+            var problem = await second.StartAsync(SunshineManager.ConfiguredToExtend(), id);
+            var on = VirtualDisplay.ActiveMonitors().VirtualActive;
+            second.Stop();
+            var off = !VirtualDisplay.ActiveMonitors().VirtualActive;
+            Console.WriteLine();
+            Console.WriteLine($"second screen: {problem ?? "answered on " + SecondScreen.Port} virtualOn={on} offAfter={off}");
+            Shutdown(problem == null && on && off ? 0 : 1);
+            return;
+        }
         // For IT and CI: is the virtual monitor installed, part of the desktop, seen by Sunshine?
         // Exit code: 1 installed + 2 on the desktop + 4 Sunshine lists it (8 if the query failed)
         if (args.Length == 1 && args[0] is "--vdd-status" or "--vdd-off")

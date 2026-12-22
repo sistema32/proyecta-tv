@@ -113,6 +113,12 @@ Algunas ideas no necesitan las piezas que se quitarán. Es más simple y seguro 
 | Captura WGC | Sin cambios | Se conserva, y B agrega la captura de una ventana |
 | Mandos (ViGEm), UPnP, bandeja, interfaz web y API | Se quitaban | Siguen fuera. Mandos y UPnP solo se apagan, así que es reversible |
 
+### Ya hecho con el Sunshine oficial (sin esperar el motor)
+
+- **B, una sola ventana:** Proyecta PC mueve la ventana elegida a la pantalla virtual mientras se transmite. La captura nativa de una ventana (WGC `CreateForWindow`) queda para el motor.
+- **C, abrir apps desde la TV:** la TV pide la app por nombre y Proyecta PC la abre como el usuario, desde una lista que solo TI cambia (`%ProgramData%\Proyecta\apps.json`). No usa el lanzador de Sunshine, así que el motor puede quitarlo sin perder la función.
+- **E, dos TVs con contenido distinto:** una segunda copia del Sunshine oficial en el puerto 47889, solo mientras se usa. Una TV muestra la pantalla real y la otra la extendida. Proyecta PC enciende y apaga la pantalla virtual, porque las dos copias de Sunshine comparten el archivo `display_device.state`. Con el motor, cada instancia tendría su propio archivo y se podría combinar con «extender».
+
 ### Orden sugerido
 
 1. **Fases 1 a 4 del motor**, con estos cambios. La entrada y el lanzador recortado quedan listos, aunque no se usen todavía.

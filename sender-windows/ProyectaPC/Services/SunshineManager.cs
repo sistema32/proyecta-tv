@@ -54,14 +54,28 @@ public sealed class SunshineManager
     /// Windows installer build downloads this exact one.
     /// </summary>
     public const string TestedVersion = "v2026.914.233613";
-    private const string ApiBase = "https://localhost:47990";
-    private const int StreamHttpPort = 47989;
+    /// <summary>Sunshine's base port: the TV connects here; the API is on the next one.</summary>
+    public const int DefaultPort = 47989;
+    private const int StreamHttpPort = DefaultPort;
 
     private readonly AppSettings _settings;
+    private readonly int _port;
+    private readonly Func<(string User, string Password)?>? _credentials;
+
+    private string ApiBase => $"https://localhost:{_port + 1}";
 
     public SunshineManager(AppSettings settings)
     {
         _settings = settings;
+        _port = DefaultPort;
+    }
+
+    /// <summary>Another Sunshine on this PC (see SecondScreen), on its own port and account.</summary>
+    public SunshineManager(AppSettings settings, int port, Func<(string User, string Password)?> credentials)
+    {
+        _settings = settings;
+        _port = port;
+        _credentials = credentials;
     }
 
     // ---- Locating the installation ----
@@ -108,6 +122,10 @@ public sealed class SunshineManager
     /// </summary>
     private (string User, string Password)? Credentials()
     {
+        if (_credentials != null)
+        {
+            return _credentials();
+        }
         var machine = MachineCredentials.Load();
         if (machine != null)
         {

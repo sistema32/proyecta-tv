@@ -26,6 +26,7 @@
     <Compile Include="..\ProyectaPC\Services\VirtualDisplay.cs" Link="Services\VirtualDisplay.cs" />
     <Compile Include="..\ProyectaPC\Services\TvApps.cs" Link="Services\TvApps.cs" />
     <Compile Include="..\ProyectaPC\Services\WindowMover.cs" Link="Services\WindowMover.cs" />
+    <Compile Include="..\ProyectaPC\Services\SecondScreen.cs" Link="Services\SecondScreen.cs" />
     <None Include="..\..\tests\roomcode-vectors.txt" Link="roomcode-vectors.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

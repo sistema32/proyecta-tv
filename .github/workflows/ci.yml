@@ -356,6 +356,12 @@ jobs:
             # A runner without a GPU may not run the driver: report, do not fail the build
             Write-Host "::warning::Sunshine does not list the virtual monitor on this runner (exit $($s.ExitCode))"
           }
+          # Two TVs with different content: a second Sunshine on its own port shows the virtual monitor
+          if ($seen) {
+            $s = Start-Process $app -ArgumentList '--second-screen-check' -Wait -PassThru -NoNewWindow
+            if ($s.ExitCode -eq 0) { Write-Host "Second Sunshine passed" }
+            else { Write-Host "::warning::The second Sunshine did not work on this runner (see the line above)" }
+          }
 
           $p = Start-Process "C:\Program Files\Proyecta\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           # The uninstaller copies itself to a temporary folder; wait until the files are gone
